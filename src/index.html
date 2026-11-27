@@ -1,0 +1,480 @@
+<!--
+  Redacted — offline PDF redactor
+  Forked from Offline PDF Redactor by vbookshelf (MIT), https://github.com/vbookshelf/Offline-PDF-Redactor
+  License: AGPL-3.0-or-later (uses MuPDF.js by Artifex Software, AGPL-3.0-or-later)
+  Version: 2.0
+-->
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Nothing in this page may contact the network. Scripts only from this folder. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; worker-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Redacted</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22><rect x=%224%22 y=%222%22 width=%2216%22 height=%2220%22 rx=%222%22 fill=%22white%22 stroke=%22black%22 stroke-width=%221.5%22/><rect x=%226%22 y=%2210%22 width=%2212%22 height=%224%22 fill=%22black%22/></svg>">
+<style>
+  :root {
+    --bg: #f7f7f5;
+    --panel: #ffffff;
+    --ink: #1c1c1c;
+    --muted: #6b6b6b;
+    --line: #e2e2df;
+    --line-strong: #95958f;
+    --good: #166b30;
+    --bad: #c62828;
+    --accent: #2554c7;
+
+    --button-hover-bg: #f0f0ee;
+    --button-primary-hover-bg: #000000;
+    --primary-bg: #1c1c1c;
+    --primary-fg: #ffffff;
+    --undo-active-bg: #f0f4fd;
+    --undo-active-hover-bg: #dde7fb;
+    --verdict-pass-bg: #eaf6ec;
+    --verdict-fail-bg: #fdecea;
+    --option-hover-bg: #fafaf9;
+    --option-selected-bg: #f5f5f3;
+    --dropzone-border: #c4c4c0;
+    --dropzone-hover-bg: #fafbff;
+  }
+
+  /* Dark theme dims the surrounding chrome (sidebar, backgrounds, borders,
+     hover states) only. It deliberately does NOT touch the rendered PDF
+     page canvases themselves -- those stay true white with black text/
+     redaction boxes so what you see always matches the real document and
+     what will end up in the exported file. */
+  html[data-theme="dark"] {
+    --bg: #1b1c1d;
+    --panel: #242526;
+    --ink: #e8e8e6;
+    --muted: #a3a3a1;
+    --line: #38393a;
+    --line-strong: #55565a;
+    --good: #4fbf76;
+    --bad: #ef5350;
+    --accent: #6e9eff;
+
+    --button-hover-bg: #2e2f30;
+    --button-primary-hover-bg: #d0d0ce;
+    --primary-bg: #e8e8e6;
+    --primary-fg: #15161a;
+    --undo-active-bg: #1f2a3d;
+    --undo-active-hover-bg: #28365072;
+    --verdict-pass-bg: #1c3324;
+    --verdict-fail-bg: #3a2020;
+    --option-hover-bg: #2a2b2c;
+    --option-selected-bg: #2f3032;
+    --dropzone-border: #4a4b4c;
+    --dropzone-hover-bg: #202533;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  input[type=file] { display: none; }
+  button {
+    font: inherit; font-size: 14px; font-weight: 500;
+    padding: 9px 14px; border-radius: 7px; width: 100%;
+    border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink);
+    cursor: pointer;
+  }
+  button:hover { background: var(--button-hover-bg); }
+  button.primary { background: var(--primary-bg); color: var(--primary-fg); border-color: var(--primary-bg); }
+  button.primary:hover { background: var(--button-primary-hover-bg); }
+  button.danger-step { background: #c62828; color: #fff; border-color: #c62828; }
+  button.danger-step:hover { background: #a82121; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .layout {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    width: 360px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+    overflow-y: auto;
+    padding: 24px 20px 40px;
+  }
+  .sidebar-header {
+    margin-bottom: 22px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sidebar-header-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .sidebar-header h1 {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .sidebar-header p {
+    margin: 6px 0 10px;
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .github-link a {
+    font-size: 14px;
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .github-link a:hover {
+    text-decoration: none;
+  }
+
+  #themeToggle {
+    width: auto;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    padding: 6px; border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  #themeToggle:hover { background: var(--button-hover-bg); }
+  #themeToggle svg { width: 17px; height: 17px; display: block; }
+  #themeToggle .icon-sun { display: none; }
+  html[data-theme="dark"] #themeToggle .icon-moon { display: none; }
+  html[data-theme="dark"] #themeToggle .icon-sun { display: block; }
+
+  .step-card {
+    border: 1px solid var(--line-strong); border-radius: 10px;
+    padding: 14px 14px 16px; margin-bottom: 14px;
+  }
+  .step-card .step-num {
+    display: inline-block; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--primary-bg); color: var(--primary-fg); font-size: 11px; font-weight: 700;
+    text-align: center; line-height: 20px; margin-right: 8px;
+  }
+  .step-card.done .step-num { background: var(--good); color: #fff; }
+  .step-card h3 { display: inline; font-size: 13px; margin: 0; vertical-align: middle; }
+  .step-card p { font-size: 12.5px; color: var(--muted); margin: 8px 0 12px; line-height: 1.45; }
+
+  #undoRow { margin-bottom: 14px; }
+  #undoRow button { background: var(--panel); }
+  #undoBtn {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+  }
+  #undoBtn svg { width: 16px; height: 16px; flex-shrink: 0; }
+  #undoBtn:not(:disabled) {
+    border-color: var(--line-strong); color: var(--accent); background: var(--undo-active-bg);
+  }
+  #undoBtn:not(:disabled):hover { background: var(--undo-active-hover-bg); }
+
+  #pageJumpRow { margin-bottom: 14px; }
+  #pageJumpInput {
+    font: inherit; font-size: 14px; font-weight: 500;
+    padding: 9px 14px; border-radius: 7px; width: 100%;
+    border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink);
+    box-sizing: border-box;
+  }
+  #pageJumpInput:disabled { opacity: 0.55; cursor: not-allowed; }
+  #pageJumpInput::placeholder { color: var(--muted); }
+  #pageJumpInput:focus { outline: none; border-color: var(--line-strong); }
+
+  #status { font-size: 12.5px; color: var(--muted); margin: 4px 0 14px; line-height: 1.4; }
+  #status.error { color: var(--bad); font-weight: 600; }
+
+  .report {
+    border: 1px solid var(--line-strong); border-radius: 10px;
+    background: var(--panel); padding: 14px 14px 16px; margin-bottom: 14px;
+    display: none;
+  }
+  .report.show { display: block; }
+  .report h2 { font-size: 13px; margin: 0 0 10px; }
+  .report-row {
+    display: flex; justify-content: space-between; font-size: 12.5px;
+    padding: 6px 0; border-bottom: 1px solid var(--line); gap: 8px;
+  }
+  .report-row:last-child { border-bottom: none; }
+  .report-row .label { color: var(--muted); }
+  .report-row .value { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .verdict { margin-top: 10px; padding: 9px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; line-height: 1.4; }
+  .verdict.pass { background: var(--verdict-pass-bg); color: var(--good); }
+  .verdict.fail { background: var(--verdict-fail-bg); color: var(--bad); }
+  .report-note { margin-top: 10px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+  /* ---------- Export options ---------- */
+  #exportOptions { margin-bottom: 14px; }
+  .option-group-label {
+    font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+    color: var(--muted); margin-bottom: 8px;
+  }
+  .quality-option {
+    display: flex; align-items: flex-start; gap: 9px;
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 10px; margin-bottom: 7px; cursor: pointer;
+  }
+  .quality-option:hover { border-color: var(--line-strong); background: var(--option-hover-bg); }
+  .quality-option input[type=radio] { margin-top: 2px; accent-color: var(--ink); flex-shrink: 0; outline: none; }
+  .quality-option input[type=radio]:focus,
+  .quality-option input[type=radio]:focus-visible { outline: none; box-shadow: none; }
+  .quality-option:focus-within { outline: none; box-shadow: none; }
+  .quality-option-text { font-size: 13px; }
+  .quality-option-text strong { display: block; font-size: 13px; }
+  .quality-option-text span { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; line-height: 1.35; }
+  .quality-option:has(input:checked) { background: var(--option-selected-bg); }
+
+  /* ---------- Right panel: dropzone or page canvas ---------- */
+  .canvas-panel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 28px 24px 80px;
+    position: relative;
+  }
+  .canvas-panel.drag-over::after {
+    content: '';
+    position: absolute; inset: 8px;
+    border: 2px dashed var(--accent);
+    border-radius: 14px;
+    background: rgba(37, 84, 199, 0.04);
+    pointer-events: none;
+  }
+
+  #emptyState {
+    height: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #dropzone {
+    border: 1.5px dashed var(--dropzone-border); border-radius: 12px;
+    padding: 40px 56px;
+    text-align: center;
+    background: var(--panel);
+    cursor: pointer;
+    max-width: 360px;
+  }
+  #dropzone:hover { border-color: var(--accent); background: var(--dropzone-hover-bg); }
+  #dropzone .dz-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+  #dropzone .dz-sub { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+
+  .page-wrap {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    margin: 0 auto 22px; overflow: hidden; max-width: 760px;
+  }
+  .page-label { font-size: 12.5px; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .canvas-stack { position: relative; line-height: 0; }
+  .canvas-stack canvas { display: block; width: 100%; height: auto; }
+  .canvas-stack canvas.overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  body.scroll-mode .canvas-stack canvas.overlay { touch-action: auto; cursor: default; }
+  .canvas-stack canvas.overlay.locked { cursor: default; pointer-events: none; }
+  .hint { font-size: 12.5px; color: var(--muted); padding: 6px 12px 14px; margin: 0; }
+
+  footer {
+    flex-shrink: 0;
+    background: var(--panel); border-top: 1px solid var(--line);
+    padding: 8px 24px; font-size: 11.5px; color: var(--muted);
+    display: flex; justify-content: space-between;
+  }
+
+  /* ---------- Sidebar drawer (narrow viewports) ---------- */
+  .mobile-topbar { display: none; }
+  .sidebar-toggle {
+    width: 44px; height: 44px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink);
+    cursor: pointer;
+  }
+  .sidebar-toggle svg { width: 24px; height: 24px; }
+  .sidebar-toggle .icon-close { display: none; }
+  .sidebar-toggle[aria-expanded="true"] .icon-menu { display: none; }
+  .sidebar-toggle[aria-expanded="true"] .icon-close { display: block; }
+
+  .sidebar-backdrop { display: none; }
+
+  @media (max-width: 860px) {
+    .mobile-topbar {
+      display: flex; align-items: center;
+      position: fixed; top: 0; left: 0; right: 0; height: 56px;
+      padding: 0 14px;
+      background: var(--panel); border-bottom: 1px solid var(--line);
+      z-index: 30;
+    }
+    .canvas-panel { padding-top: 76px; }
+
+    .sidebar {
+      position: fixed; top: 56px; left: 0; bottom: 0;
+      width: min(360px, 86vw);
+      z-index: 25;
+      transform: translateX(-100%);
+      transition: transform 0.22s ease;
+      box-shadow: 2px 0 18px rgba(0, 0, 0, 0.15);
+    }
+    .layout.sidebar-open .sidebar { transform: translateX(0); }
+
+    .sidebar-backdrop {
+      display: block;
+      position: fixed; inset: 0;
+      background: rgba(20, 20, 18, 0.32);
+      z-index: 22;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    .layout.sidebar-open .sidebar-backdrop {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  /* ---------- v2 additions ---------- */
+  .export-hidden { display: none; }
+  .report ul { list-style: none; margin: 0; padding: 0; }
+  .report li { font-size: 12.5px; padding: 6px 0; border-bottom: 1px solid var(--line); line-height: 1.4; }
+  .report li:last-child { border-bottom: none; }
+  .report li .mark { font-weight: 700; margin-right: 6px; }
+  .report li.ok .mark { color: var(--good); }
+  .report li.bad .mark { color: var(--bad); }
+  .report li .detail { display: block; color: var(--muted); margin-left: 18px; }
+  .report .warnings li { color: var(--ink); }
+  .report .warnings li .mark { color: #c77700; }
+  #downloadAnywayBtn { margin-top: 10px; display: none; }
+  #downloadAnywayBtn.show { display: block; }
+  #drawToggle { width: auto; margin-left: 10px; padding: 8px 12px; }
+  #drawToggle[aria-pressed="false"] { opacity: 0.7; }
+</style>
+</head>
+<body>
+
+<div class="mobile-topbar">
+  <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Toggle menu" aria-expanded="false" aria-controls="sidebarPanel">
+    <svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+      <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+    </svg>
+    <svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+      <line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/>
+    </svg>
+  </button>
+  <button id="drawToggle" type="button" aria-pressed="true" title="Touch: draw boxes or scroll the pages">Touch: Draw</button>
+</div>
+<div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+<div class="layout">
+
+  <div class="sidebar" id="sidebarPanel">
+    <div class="sidebar-header">
+      <div class="sidebar-header-top">
+        <h1>Redacted</h1>
+      </div>
+      <p>Draw boxes, apply the redaction, then export.<br>
+        Click inside a box to delete it.
+      </p>
+    </div>
+
+    <input type="file" id="fileInput" accept="application/pdf,.pdf">
+
+    <div id="pageJumpRow">
+      <input type="number" id="pageJumpInput" min="1" placeholder="Go to page" disabled>
+    </div>
+
+    <div class="step-card" id="stepCard1">
+      <button id="redactBtn" class="danger-step" disabled>Apply redactions</button>
+    </div>
+
+    <div class="step-card" id="stepCard2">
+      <div id="exportOptions">
+        <div class="option-group-label">Export mode</div>
+
+        <label class="quality-option">
+          <input type="radio" name="exportMode" value="true" checked>
+          <span class="quality-option-text">
+            <strong>True redaction</strong>
+            <span>Removes the text, images and drawings under each box. Everything else stays real, searchable text.</span>
+          </span>
+        </label>
+
+        <label class="quality-option">
+          <input type="radio" name="exportMode" value="flatten">
+          <span class="quality-option-text">
+            <strong>Flatten to images</strong>
+            <span>Every page becomes a picture. No text survives at all. Larger file, not searchable.</span>
+          </span>
+        </label>
+
+        <div id="qualityGroup" class="export-hidden">
+          <div class="option-group-label" style="margin-top:12px">Image quality</div>
+
+          <label class="quality-option">
+            <input type="radio" name="exportQuality" value="best">
+            <span class="quality-option-text">
+              <strong>Best quality</strong>
+              <span>Largest file, sharpest text and images</span>
+            </span>
+          </label>
+
+          <label class="quality-option">
+            <input type="radio" name="exportQuality" value="balanced" checked>
+            <span class="quality-option-text">
+              <strong>Balanced</strong>
+              <span>Good readability, moderate file size</span>
+            </span>
+          </label>
+
+          <label class="quality-option">
+            <input type="radio" name="exportQuality" value="small">
+            <span class="quality-option-text">
+              <strong>Small</strong>
+              <span>Smallest file size, quality can vary</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <button id="exportBtn" class="primary" disabled>Export redacted PDF</button>
+    </div>
+
+    <div id="status">Loading PDF engine…</div>
+
+    <div id="exportReport" class="report">
+      <h2>Verification of the exported file</h2>
+      <ul id="reportChecks"></ul>
+      <ul id="reportWarnings" class="warnings"></ul>
+      <button id="downloadAnywayBtn" type="button">Download anyway</button>
+      <div class="report-note">
+        The exported file is re-opened from scratch and checked, rather than trusting the code that made it.
+        Always look over the result yourself before sharing it.
+      </div>
+    </div>
+  </div>
+
+  <div class="canvas-panel" id="canvasPanel">
+    <div id="emptyState">
+      <div id="dropzone">
+        <div class="dz-title">Select or drag &amp; drop a PDF</div>
+        <div class="dz-sub">Nothing is uploaded. Everything happens in this browser tab.</div>
+      </div>
+    </div>
+    <div id="pages"></div>
+  </div>
+
+</div>
+
+<script src="app.bundle.js"></script>
+</body>
+</html>

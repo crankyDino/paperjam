@@ -1,0 +1,21 @@
+{
+  "name": "redacted",
+  "version": "2.0.0",
+  "description": "Offline, in-browser PDF redaction that removes the underlying content (MuPDF.js).",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check": "bun run typecheck && bun test && bun run build"
+  },
+  "dependencies": {
+    "mupdf": "1.28.6"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

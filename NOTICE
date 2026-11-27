@@ -1,0 +1,21 @@
+Redacted
+Copyright (C) 2026 the Redacted contributors.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See LICENSE.
+
+----------------------------------------------------------------------------
+Third-party and upstream code
+----------------------------------------------------------------------------
+
+Forked from Offline PDF Redactor
+  https://github.com/vbookshelf/Offline-PDF-Redactor
+  The UI (layout, styles, drawing interaction) is derived from that project,
+  used under the MIT License. Its original notice is kept in LICENSE-MIT-original.
+
+MuPDF.js (npm package "mupdf"), bundled into dist/app.bundle.js
+  Copyright (C) 2004-2026 Artifex Software, Inc.
+  https://mupdf.com — source: https://cgit.ghostscript.com/mupdf.git/
+  Licensed under the GNU Affero General Public License v3.0 or later.

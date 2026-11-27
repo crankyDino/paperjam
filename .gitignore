@@ -1,0 +1,9 @@
+node_modules
+*.tgz
+coverage
+.cache
+*.tsbuildinfo
+.DS_Store
+.idea
+test/out
+dist
