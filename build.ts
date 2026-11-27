@@ -75,9 +75,10 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 await Bun.write(`${OUT}/app.bundle.js`, script);
 await Bun.write(`${OUT}/index.html`, Bun.file("src/index.html"));
+await Bun.write(`${OUT}/styles.css`, Bun.file("src/styles.css"));
 
 const sums = await Promise.all(
-  ["index.html", "app.bundle.js"].map(async (f) => {
+  ["index.html", "styles.css", "app.bundle.js"].map(async (f) => {
     const h = createHash("sha256").update(await Bun.file(`${OUT}/${f}`).bytes()).digest("hex");
     return `${h}  ${f}`;
   }),

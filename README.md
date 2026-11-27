@@ -74,7 +74,8 @@ bun run build      # writes dist/ (WASM inlined so dist/index.html works from fi
 |---|---|
 | `src/engine.ts` | Open, render, redact, sanitize, export, verify (MuPDF; no DOM, so it's testable) |
 | `src/app.ts` | UI: loading, drawing boxes, export flow, report |
-| `src/index.html` | Page and styles |
+| `src/index.html` | Page markup |
+| `src/styles.css` | Styles |
 | `build.ts` | Bundles everything into a classic script with the WASM embedded (gzip + base64) |
 | `test/` | Fixtures (generated, not binary) and tests |
 
