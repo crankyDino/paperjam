@@ -8,9 +8,11 @@ Forked from [Offline PDF Redactor](https://github.com/vbookshelf/Offline-PDF-Red
 
 ## Use it
 
-1. Download or clone this repo.
-2. Open `dist/index.html` by double-clicking it. No install and no server needed.
+1. Clone this repo and build it (needs [Bun](https://bun.sh)): `bun install && bun run build`.
+2. Open `dist/index.html` by double-clicking it. No server needed. Keep the files in `dist/` together.
 3. Drop in a PDF, draw boxes, click **Apply redactions**, then **Export redacted PDF**.
+
+To use it from other devices, see [Host it](#host-it).
 
 Click inside a box to delete it, as long as it hasn't been applied yet. On a phone or tablet, use the **Touch: Draw / Scroll** button in the top bar to switch between drawing and scrolling.
 
@@ -79,7 +81,97 @@ bun run build      # writes dist/ (WASM inlined so dist/index.html works from fi
 | `build.ts` | Bundles everything into a classic script with the WASM embedded (gzip + base64) |
 | `test/` | Fixtures (generated, not binary) and tests |
 
-`dist/` is committed so people can download the repo and use it without building.
+`dist/` is not committed; build it yourself.
+
+## Host it
+
+`dist/` holds three static files (`index.html`, `styles.css`, `app.bundle.js`). Any static web server can serve them; PDFs are still processed only in the visitor's browser.
+
+The setup below runs the app on one machine and serves it through an existing nginx on another. Replace `APP_IP`, `NGINX_IP` and the ports with yours.
+
+### App server (`APP_IP`)
+
+Create the folder and a systemd service that serves it with Python's built-in server, as a normal user:
+
+```sh
+sudo mkdir -p /var/www/redacted && sudo chown $USER:$USER /var/www/redacted
+```
+
+`/etc/systemd/system/redacted.service`:
+
+```ini
+[Unit]
+Description=Redacted static files
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=youruser
+ExecStart=/usr/bin/python3 -m http.server 1122 --bind APP_IP -d /var/www/redacted
+Restart=always
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/www/redacted
+InaccessiblePaths=/run/docker.sock /var/run/docker.sock
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload && sudo systemctl enable --now redacted
+sudo ufw allow from NGINX_IP to any port 1122 proto tcp   # only nginx may reach it
+```
+
+`User=` must be an existing account. `InaccessiblePaths` stops the server from reaching Docker if that user is in the `docker` group.
+
+### nginx server (`NGINX_IP`)
+
+`/etc/nginx/sites-available/redacted`:
+
+```nginx
+server {
+    listen 8081;
+    server_name NGINX_IP;   # or your domain, with listen 80/443
+
+    location / {
+        proxy_pass http://APP_IP:1122;
+    }
+
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+}
+```
+
+```sh
+sudo ln -s /etc/nginx/sites-available/redacted /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo ufw allow from 192.168.0.0/24 to any port 8081 proto tcp   # your LAN
+```
+
+The headers stop other sites from framing the page; a `<meta>` CSP can't do that. With a public domain, use `listen 80`, set `server_name` to it and run `sudo certbot --nginx -d <domain>`.
+
+### Deploy
+
+From your dev machine:
+
+```sh
+bun run build && rsync -avz --delete dist/ youruser@APP_IP:/var/www/redacted/
+```
+
+No restart needed. Check with `curl -s http://NGINX_IP:8081/ | grep -o '<title>.*</title>'`, which should print `<title>Redacted</title>`. Then open `http://NGINX_IP:8081/` from another device: a curl on the nginx server itself bypasses its firewall, so it doesn't prove other devices can connect.
+
+### Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Browser: "connection has timed out" | nginx server's firewall drops port 8081 | `sudo ufw status \| grep 8081`; if empty, add the `ufw allow` rule above |
+| Times out even with the rule | The browser's device isn't on the subnet you allowed (VPN, guest Wi-Fi, other subnet) | Allow its subnet, or `sudo ufw allow 8081/tcp` |
+| `502 Bad Gateway` | nginx can't reach the app server | On the app server: `systemctl status redacted`; `ufw` rule for `NGINX_IP` on 1122 |
+| Service fails with `status=217/USER` | `User=` names an account that doesn't exist | Fix `User=`, then `sudo systemctl daemon-reload && sudo systemctl reset-failed redacted && sudo systemctl restart redacted` |
+| Directory listing instead of the app | Nothing deployed yet | Run the deploy command |
 
 ## License
 
