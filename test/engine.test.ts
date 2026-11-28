@@ -1,21 +1,17 @@
-import { describe, expect, test, beforeAll } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { describe, expect, test, beforeAll } from "vitest";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PasswordRequiredError, RedactionSession, verify } from "../src/engine.ts";
 import type { Rect } from "../src/types.ts";
 import * as mupdf from "mupdf";
 import { SECRET, boxesFor, fixtures, mupdfText, rawDecompressed } from "./fixtures.ts";
+import { pdfinfo, popplerText as popplerTextOf, tools } from "./oracles.ts";
 
-const OUT_DIR = join(import.meta.dir, "out");
+const OUT_DIR = join(import.meta.dirname, "out");
 beforeAll(() => mkdirSync(OUT_DIR, { recursive: true }));
 
-const hasPdftotext = Bun.which("pdftotext") !== null;
-
-/** Independent check with poppler, a different PDF engine than MuPDF. */
-function popplerText(path: string): string {
-  const r = Bun.spawnSync(["pdftotext", "-q", path, "-"]);
-  return r.stdout.toString();
-}
+const hasPdftotext = tools.pdftotext;
+const popplerText = (path: string) => popplerTextOf(readFileSync(path));
 
 interface RunResult {
   out: Uint8Array;
@@ -86,10 +82,7 @@ describe("true redaction", () => {
     const r = redact("hiddenData", bytes, new Map([[0, boxesFor(bytes, 0, SECRET)]]));
     expect(failedChecks(r)).toEqual([]);
     expectSecretGone(r);
-    if (Bun.which("pdfinfo")) {
-      const info = Bun.spawnSync(["pdfinfo", r.path]).stdout.toString();
-      expect(info).not.toContain(SECRET);
-    }
+    if (tools.pdfinfo) expect(pdfinfo(r.out)).not.toContain(SECRET);
   });
 
   test("incremental save: older revisions are not carried over", () => {

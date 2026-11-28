@@ -233,6 +233,8 @@ function paint(pv: PageView) {
   }
   pv.canvas.getContext("2d")!.putImageData(new ImageData(r.rgba as Uint8ClampedArray<ArrayBuffer>, r.width, r.height), 0, 0);
   pv.geom = { scale: r.scale, originX: r.originX, originY: r.originY };
+  // Page-space geometry, so tests (and tools) can map page points to pixels.
+  Object.assign(pv.overlay.dataset, { scale: String(r.scale), originX: String(r.originX), originY: String(r.originY) });
   drawOverlay(pv);
 }
 

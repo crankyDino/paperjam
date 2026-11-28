@@ -8,3 +8,5 @@ coverage
 test/out
 dist
 .vscode
+test-results
+playwright-report
