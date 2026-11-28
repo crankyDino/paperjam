@@ -6,13 +6,13 @@
 import type { DocId, Engine, OpResult } from "./contracts.ts";
 import { toAppError } from "./errors.ts";
 import type { Logger } from "./log.ts";
+import { kb } from "./units.ts";
 
 export interface Targets {
   local: Engine;
   logger?: Logger;
 }
 
-const kb = (bytes: number) => Math.round(bytes / 1024);
 
 export function createRouter(targets: Targets): Engine {
   const { local, logger } = targets;

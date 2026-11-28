@@ -11,9 +11,8 @@ const order = (...ops: OpName[]) => {
 describe("planPipeline", () => {
   test("puts ops into the SPEC §5.3 order", () => {
     expect(order("encrypt", "redact", "decrypt")).toEqual(["decrypt", "redact", "encrypt"]);
-    expect(order("compress", "rasterise", "redact", "merge", "decrypt", "encrypt")).toEqual([
-      "decrypt", "merge", "redact", "rasterise", "compress", "encrypt",
-    ]);
+    expect(order("compress", "rasterise", "redact", "decrypt", "encrypt")).toEqual(["decrypt", "redact", "rasterise", "compress", "encrypt"]);
+    expect(order("compress", "merge", "decrypt")).toEqual(["decrypt", "merge", "compress"]);
     expect(order("compress", "split")).toEqual(["split", "compress"]);
   });
 
@@ -30,6 +29,7 @@ describe("planPipeline", () => {
     [["compress", "compress"], ["compress"]],
     [["merge", "split"], ["merge", "split"]],
     [["split", "redact"], ["redact", "split"]],
+    [["merge", "redact"], ["merge", "redact"]],
   ] as [OpName[], OpName[]][])("rejects %j, naming the conflicting ops", (ops, conflict) => {
     const p = planPipeline(steps(...ops));
     expect(p).toMatchObject({ ok: false, code: "E_BAD_OPTIONS" });

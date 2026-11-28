@@ -2,7 +2,7 @@
   // Thumbnails of every open file's pages, in merge order. Reorder by drag or
   // keyboard (Alt + arrow keys), rotate (R), delete (Delete). Thumbnails render
   // lazily as they scroll into view.
-  import { engine } from "../engine.ts";
+  import { renderPage } from "../actions.svelte.ts";
   import { docs, grid, type GridPage } from "../state/docs.svelte.ts";
 
   let announce = $state("");
@@ -45,14 +45,11 @@
     const io = new IntersectionObserver(async (entries) => {
       if (done || !entries.some((e) => e.isIntersecting)) return;
       done = true;
-      try {
-        const r = await engine.render(g.docId, g.page, 0.25);
-        canvas.width = r.width;
-        canvas.height = r.height;
-        canvas.getContext("2d")!.putImageData(new ImageData(r.rgba as Uint8ClampedArray<ArrayBuffer>, r.width, r.height), 0, 0);
-      } catch {
-        done = false;
-      }
+      const r = await renderPage(g.docId, g.page, 0.25);
+      if (!r) return; // reported by renderPage
+      canvas.width = r.width;
+      canvas.height = r.height;
+      canvas.getContext("2d")!.putImageData(new ImageData(r.rgba as Uint8ClampedArray<ArrayBuffer>, r.width, r.height), 0, 0);
     }, { rootMargin: "400px" });
     io.observe(canvas);
     return { destroy: () => io.disconnect() };

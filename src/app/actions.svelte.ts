@@ -1,16 +1,17 @@
 // Everything the UI does to the engine. Components call these; they never
 // talk to the engine directly. Every failure goes through `report()`.
 
-import type { AppError, DocId, EncryptOptions, ErrorAction, OpName } from "../contracts.ts";
+import type { AppError, DocId, EncryptOptions, ErrorAction, OpName, RenderedPage } from "../contracts.ts";
 import { appError, toAppError } from "../errors.ts";
 import { runPipeline, type PipelineStep } from "../pipeline.ts";
 import { zip } from "../zip.ts";
+import { kb } from "../units.ts";
 import { engine, onEngineCrash } from "./engine.ts";
 import {
   activeDoc, addGridPages, boxCount, boxes, docs, files, grid, previews, removeGridPages, ui, type DocEntry,
 } from "./state/docs.svelte.ts";
 import { logger } from "./state/logs.svelte.ts";
-import { job, OP_LABELS, pipeline, plan, settings } from "./state/pipeline.svelte.ts";
+import { job, pipeline, plan, settings } from "./state/pipeline.svelte.ts";
 import { showError, showInfo, showSuccess } from "./state/toasts.svelte.ts";
 
 // ---------------------------------------------------------------------------
@@ -169,9 +170,12 @@ async function unlock(entry: DocEntry): Promise<void> {
       return;
     } catch (e) {
       const err = toAppError(e, "decrypt");
-      if (err.code !== "E_PASSWORD_WRONG") return void report(err);
+      if (err.code === "E_PASSWORD_WRONG") reason = "wrong";
+      // The user password opened it, but the owner blocked changes: only the
+      // owner password can remove the protection.
+      else if (err.code === "E_PERMISSION_DENIED") reason = "permission";
+      else return void report(err);
       showError(err);
-      reason = "wrong";
     }
   }
 }
@@ -190,6 +194,23 @@ export function removeDoc(id: DocId, release = true): void {
     if (p) void engine.release(p.id).catch(() => {});
   }
   if (ui.activeId === id) ui.activeId = docs[0]?.id ?? null;
+}
+
+/** Render a page for display. Failures are reported once per document, not
+ *  per page, so a broken file doesn't flood the toasts. */
+const renderFailed = new Set<DocId>();
+export async function renderPage(id: DocId, page: number, scale: number): Promise<RenderedPage | null> {
+  try {
+    return await engine.render(id, page, scale);
+  } catch (e) {
+    const err = toAppError(e);
+    // A crash is reported once by the crash handler, not by every render.
+    if (err.code !== "E_WORKER_CRASH" && !renderFailed.has(id)) {
+      renderFailed.add(id);
+      report(err);
+    }
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -306,7 +327,10 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
       if (pw !== null) return runJob(secrets, pw);
       return;
     }
-    report(err, err.op, () => void runJob(secrets, decryptPassword));
+    // Retry must not keep passwords alive (SPEC §6.3): a job that needed
+    // them sends the user back to the form instead of re-running.
+    const needsSecrets = Boolean(secrets.userPassword || secrets.ownerPassword || decryptPassword);
+    report(err, err.op, needsSecrets ? () => document.getElementById("exportBtn")?.focus() : () => void runJob());
   } finally {
     job.running = false;
     job.op = null;
@@ -318,6 +342,11 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
 // ---------------------------------------------------------------------------
 
 export const output = $state({ sha256: "", name: "", size: 0 });
+
+/** File name of output `i` of `n`, zero-padded so they sort. */
+function partName(stem: string, i: number, n: number): string {
+  return n === 1 ? `${stem}.pdf` : `${stem}-part-${String(i + 1).padStart(String(n).length, "0")}.pdf`;
+}
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   if (!crypto.subtle) return "unavailable";
@@ -348,12 +377,12 @@ export async function download(): Promise<void> {
       bytes = parts[0]!;
       name = `${r.stem}.pdf`;
     } else {
-      bytes = zip(parts.map((b, i) => ({ name: `${r.stem}-part-${String(i + 1).padStart(String(parts.length).length, "0")}.pdf`, bytes: b })));
+      bytes = zip(parts.map((b, i) => ({ name: partName(r.stem, i, parts.length), bytes: b })));
       name = `${r.stem}.zip`;
     }
     Object.assign(output, { sha256: await sha256(bytes), name, size: bytes.length });
     save(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: parts.length === 1 ? "application/pdf" : "application/zip" }), name);
-    logger.event({ evt: "download", size_kb: Math.round(bytes.length / 1024) });
+    logger.event({ evt: "download", size_kb: kb(bytes.length) });
     showSuccess(r.ok ? "Done: output verified and downloaded" : "Downloaded despite failed checks");
   } catch (e) {
     report(e, undefined, () => void download());
@@ -366,9 +395,7 @@ export async function continueWithOutput(): Promise<void> {
   if (!r) return;
   for (let i = 0; i < r.outputs.length; i++) {
     const bytes = await engine.read(r.outputs[i]!);
-    const name = r.outputs.length === 1 ? `${r.stem}.pdf` : `${r.stem}-part-${i + 1}.pdf`;
+    const name = partName(r.stem, i, r.outputs.length);
     await openFile(new File([bytes as Uint8Array<ArrayBuffer>], name, { type: "application/pdf" }));
   }
 }
-
-export { OP_LABELS };

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "redacted",
+      "name": "paperjam",
       "dependencies": {
         "mupdf": "1.28.6",
       },

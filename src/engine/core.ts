@@ -204,4 +204,4 @@ export function pageTexts(doc: mupdf.PDFDocument): string[] {
   return out;
 }
 
-export const kb = (n: number) => Math.round(n / 1024);
+export { kb } from "../units.ts";

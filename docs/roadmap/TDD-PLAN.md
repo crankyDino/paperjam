@@ -130,3 +130,13 @@ mixed text/vector/images · scanned (image only) · ~200 pages · uncompressed s
 ## 6. CI gates
 `bun run typecheck` · `vitest run` (S1–S3) · `qpdf`/`pdftotext` available in CI, so oracle tests never skip there · `bun run build` then `playwright test` (S4, 3 browsers) · each SPEC §10 step lands as its own PR with green CI.
 
+
+## 7. Implementation notes (where the build departed from this plan)
+
+- **Engine contract:** added `ping`, `load`, `read`, `info`, `render`, `release`. Encrypted files load *locked* (`needsPassword`); `decrypt` unlocks them, and returns `E_PASSWORD_WRONG` / `E_PERMISSION_DENIED`, rather than `load` doing it.
+- **C1:** mupdf.js 1.28.6 has no image-rewrite API. Downsampling uses MuPDF primitives (capture device + draw device + in-place JPEG), not `OffscreenCanvas`, so it's tested in Node.
+- **C5:** Chromium won't start a *module* worker from a `blob:` URL on `file://`. The worker is a classic script built separately and wrapped in an async function.
+- **Pipeline rules (8.2):** rejected chains are duplicates, merge+split, redact+split and merge+redact (box page numbers belong to one file). decrypt+encrypt is allowed: it re-protects with a new password.
+- **New code `E_BAD_OPTIONS`** for invalid op options (bad ranges, missing owner password, passwords containing a comma).
+- **Seams:** the verifier's negative tests call `verifyRedaction` directly, since no working op can produce a bad output through S1.
+- **Not done:** OOM e2e trigger, mixed/scanned fixtures, PageGrid multi-select, OpSettings generated from types (hand-written; no `maxImageDpi`/`jpegQuality` fields), thumbnails as `ImageBitmap` (raw RGBA to canvas), list virtualisation (lazy rendering only).

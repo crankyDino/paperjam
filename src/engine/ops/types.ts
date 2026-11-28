@@ -12,5 +12,3 @@ export interface OpOutput {
 
 /** An op is a pure function of its input bytes: inputs are never modified. */
 export type Op<O> = (inputs: Uint8Array[], options: O, ctx: OpContext) => OpOutput;
-
-export const emptyReport = (): Report => ({ checks: [], stats: {}, warnings: [] });

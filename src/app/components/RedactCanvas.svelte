@@ -3,8 +3,7 @@
   // redacted preview once boxes have been applied; applied boxes are black
   // in the render and can't be removed.
   import type { Rect, RenderedPage } from "../../contracts.ts";
-  import { applyRedactions } from "../actions.svelte.ts";
-  import { engine } from "../engine.ts";
+  import { applyRedactions, renderPage } from "../actions.svelte.ts";
   import { activeDoc, boxCount, boxes, previews } from "../state/docs.svelte.ts";
   import { job } from "../state/pipeline.svelte.ts";
 
@@ -62,7 +61,8 @@
 
     let rendered = false;
     async function render() {
-      const r = await engine.render(current.id, current.page, SCREEN_SCALE);
+      const r = await renderPage(current.id, current.page, SCREEN_SCALE);
+      if (!r) return; // reported by renderPage
       for (const c of [canvas, overlay]) {
         c.width = r.width;
         c.height = r.height;
@@ -76,7 +76,7 @@
 
     // Render lazily, when the page scrolls near the viewport.
     const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting) && !rendered) void render().catch(() => {});
+      if (entries.some((e) => e.isIntersecting) && !rendered) void render();
     }, { rootMargin: "800px" });
     io.observe(stack);
 
@@ -130,7 +130,7 @@
         current = next;
         if (changed) {
           rendered = false;
-          void render().catch(() => {});
+          void render();
         } else redraw();
       },
       destroy() {

@@ -108,6 +108,19 @@ test("encrypted file: password prompt, wrong password toast, then it opens", asy
   await expect(page.getByRole("list", { name: "Open files" })).toContainText("locked.pdf · 1 page");
 });
 
+test("restricted file: the user password isn't enough, so the owner password is asked for", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.restricted!(), "restricted.pdf", { locked: true });
+  const first = page.getByRole("dialog", { name: "This PDF is password-protected" });
+  await first.locator("input").fill("u");
+  await first.getByRole("button", { name: "Unlock" }).click();
+  await expect(toast(page, "The file's owner blocked editing")).toBeVisible();
+  const owner = page.getByRole("dialog", { name: "The file's owner blocked editing" });
+  await owner.locator("input").fill("o");
+  await owner.getByRole("button", { name: "Unlock" }).click();
+  await expect(page.getByRole("list", { name: "Open files" })).toContainText("restricted.pdf · 1 page");
+});
+
 test("a PDF with layers shows the layers warning", async ({ page }) => {
   await openApp(page);
   await loadPdf(page, fixtures.hiddenLayer!(), "layers.pdf");

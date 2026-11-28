@@ -1,6 +1,6 @@
 // The ops the user has chained, their settings, and the job that runs them.
 
-import type { CompressOptions, OpName, RasteriseOptions, Report, SplitOptions } from "../../contracts.ts";
+import type { CompressOptions, DocId, OpName, Permission, RasteriseOptions, RedactOptions, Report, SplitOptions } from "../../contracts.ts";
 import { planPipeline, type Plan } from "../../pipeline.ts";
 
 export const OP_LABELS: Record<OpName, string> = {
@@ -18,11 +18,11 @@ export const pipeline = $state({ ops: ["redact"] as OpName[] });
 /** Per-op settings. Passwords are NOT here: they stay in their form fields
  *  until submit and are cleared right after (SPEC §6.3). */
 export const settings = $state({
-  redact: { mode: "true" as "true" | "flatten", flattenDpi: 130 },
+  redact: { mode: "true" as RedactOptions["mode"], flattenDpi: 130 },
   rasterise: { dpi: 150, format: "jpeg", jpegQuality: 0.85 } as Required<Omit<RasteriseOptions, "pages">>,
   compress: { preset: "balanced" } as CompressOptions,
   split: { by: "ranges", ranges: "1-" } as SplitOptions,
-  encrypt: { permissions: ["print"] as ("print" | "copy" | "modify" | "annotate")[] },
+  encrypt: { permissions: ["print"] as Permission[] },
 });
 
 export function plan(): Plan {
@@ -30,7 +30,7 @@ export function plan(): Plan {
 }
 
 export interface JobResult {
-  outputs: string[];
+  outputs: DocId[];
   reports: { op: OpName; report: Report }[];
   ok: boolean;
   /** Suggested download name stem, from the input file name. */

@@ -194,6 +194,14 @@ export const fixtures: Record<string, () => Uint8Array> = {
       doc.getTrailer().get("Root").put("OCProperties", { OCGs: [ocg], D: { OFF: [ocg] } });
     }),
 
+  /** User password "u", owner password "o", owner allows printing only. */
+  restricted: () => {
+    const doc = new mupdf.PDFDocument(build([{ content: STD_PAGE }]));
+    const out = doc.saveToBuffer("encrypt=aes-256,user-password=u,owner-password=o,permissions=-3900").asUint8Array().slice();
+    doc.destroy();
+    return out;
+  },
+
   encrypted: () => {
     const doc = new mupdf.PDFDocument(build([{ content: STD_PAGE }]));
     const out = doc.saveToBuffer("encrypt=aes-256,user-password=pw,owner-password=owner").asUint8Array().slice();

@@ -26,7 +26,10 @@ export type Plan =
 
 const CONFLICTS: { ops: [OpName, OpName]; reason: string }[] = [
   { ops: ["merge", "split"], reason: "Merge and split can't run together. Run them one after the other." },
+  // Boxes are drawn on one file's pages; after merge or split those page
+  // numbers point at different pages.
   { ops: ["redact", "split"], reason: "Redact before splitting, as a separate run, so the boxes stay on the right pages." },
+  { ops: ["merge", "redact"], reason: 'Merge first, then use "Keep working on the output" to redact the merged file.' },
 ];
 
 export function planPipeline(steps: PipelineStep[]): Plan {
