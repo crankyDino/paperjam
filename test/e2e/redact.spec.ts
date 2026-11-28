@@ -31,13 +31,13 @@ test("a box can be deleted by clicking it before it's applied, not after", async
   await expect(pendingLabel(page)).toHaveText(/\(1\)/);
   await clickAt(page, 0, box);
   await expect(pendingLabel(page)).toBeDisabled();
-  await expect(page.getByText(/Redact · 0 boxes/)).toBeVisible();
+  await expect(page.getByTestId("box-count")).toHaveText("0 boxes");
 
   await drawBox(page, 0, box);
   await pendingLabel(page).click();
   await expect(pendingLabel(page)).toBeDisabled(); // nothing pending
   await clickAt(page, 0, box); // applied: clicking doesn't remove it
-  await expect(page.getByText(/Redact · 1 box\b/)).toBeVisible();
+  await expect(page.getByTestId("box-count")).toHaveText("1 box");
 });
 
 test("touch: drawing works in Draw mode and not in Scroll mode", async ({ browser }) => {
@@ -51,10 +51,10 @@ test("touch: drawing works in Draw mode and not in Scroll mode", async ({ browse
   await toggle.click(); // → Scroll
   await expect(toggle).toHaveText("Touch: Scroll");
   await touchDrag(page, 0, box);
-  await expect(page.getByText(/Redact · 0 boxes/)).toBeVisible();
+  await expect(page.getByTestId("box-count")).toHaveText("0 boxes");
   await toggle.click(); // → Draw
   await touchDrag(page, 0, box);
-  await expect(page.getByText(/Redact · 1 box\b/)).toBeVisible();
+  await expect(page.getByTestId("box-count")).toHaveText("1 box");
   await context.close();
 });
 

@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Thumbnails of every open file's pages, in merge order. Reorder by drag or
-  // keyboard (Alt + arrow keys), rotate (R), delete (Delete). Thumbnails render
-  // lazily as they scroll into view.
+  // The pages sidebar: thumbnails of every open file's pages, in merge order.
+  // Click to jump to a page; reorder by drag or keyboard (Alt + arrow keys),
+  // rotate (R), delete (Delete). Thumbnails render lazily as they scroll in.
   import { renderPage } from "../actions.svelte.ts";
-  import { docs, grid, type GridPage } from "../state/docs.svelte.ts";
+  import { docs, grid, ui, type GridPage } from "../state/docs.svelte.ts";
+  import { label as sectionLabel, panelHeader } from "../ui.ts";
 
   let announce = $state("");
   let dragFrom: number | null = null;
@@ -31,11 +32,21 @@
     queueMicrotask(() => document.querySelectorAll<HTMLElement>("[data-tile]")[Math.min(i, grid.length - 1)]?.focus());
   }
 
+  /** Show this page in the document view (switching file if needed). */
+  function jumpTo(g: GridPage) {
+    const switching = ui.activeId !== g.docId;
+    ui.activeId = g.docId;
+    const go = () => document.querySelector(`[data-page-num="${g.page + 1}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (switching) setTimeout(go, 50);
+    else go();
+  }
+
   function onKey(e: KeyboardEvent, i: number) {
     if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowUp")) move(i, i - 1);
     else if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) move(i, i + 1);
     else if (e.key === "r" || e.key === "R") rotate(i);
     else if (e.key === "Delete" || e.key === "Backspace") remove(i);
+    else if (e.key === "Enter" || e.key === " ") jumpTo(grid[i]!);
     else return;
     e.preventDefault();
   }
@@ -56,40 +67,48 @@
   }
 </script>
 
-<p class="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
-  Drag to reorder, or focus a page and use <kbd>Alt</kbd>+arrows. <kbd>R</kbd> rotates, <kbd>Delete</kbd> removes. Used by <strong>Merge</strong>.
-</p>
+<div class={panelHeader}>
+  <h2 class={sectionLabel}>Pages</h2>
+  <span class="ml-auto font-mono text-xs text-zinc-500">{grid.length}</span>
+</div>
 <p class="sr-only" aria-live="polite">{announce}</p>
 
-<ol class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3" aria-label="Pages in merge order">
-  {#each grid as g, i (g.key)}
-    <li
-      class="group flex flex-col gap-1 rounded-card bg-white p-2 shadow-sm focus-within:ring-2 focus-within:ring-accent-500 dark:bg-zinc-900"
-      draggable="true"
-      ondragstart={() => (dragFrom = i)}
-      ondragover={(e) => e.preventDefault()}
-      ondrop={(e) => {
-        e.preventDefault();
-        if (dragFrom !== null) move(dragFrom, i);
-        dragFrom = null;
-      }}
-    >
-      <div
-        data-tile={g.key}
-        tabindex="0"
-        role="button"
-        aria-label={label(g, i)}
-        aria-roledescription="sortable page"
-        class="flex aspect-[3/4] items-center justify-center overflow-hidden rounded bg-zinc-50 outline-none dark:bg-zinc-800"
-        onkeydown={(e) => onKey(e, i)}
+<div class="min-h-0 flex-1 overflow-y-auto p-3">
+  <ol class="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3 md:grid-cols-1" aria-label="Pages in merge order">
+    {#each grid as g, i (g.key)}
+      <li
+        class={[
+          "group flex flex-col gap-1.5 rounded-lg border p-2 focus-within:border-accent-500",
+          g.docId === ui.activeId ? "border-zinc-300 dark:border-zinc-700" : "border-transparent hover:border-zinc-200 dark:hover:border-zinc-800",
+        ]}
+        draggable="true"
+        ondragstart={() => (dragFrom = i)}
+        ondragover={(e) => e.preventDefault()}
+        ondrop={(e) => {
+          e.preventDefault();
+          if (dragFrom !== null) move(dragFrom, i);
+          dragFrom = null;
+        }}
       >
-        <canvas use:thumb={{ docId: g.docId, page: g.page }} class="max-h-full max-w-full shadow transition-transform" style:transform={`rotate(${g.rotate}deg)`}></canvas>
-      </div>
-      <div class="flex items-center gap-1 text-xs">
-        <span class="min-w-0 flex-1 truncate" title={nameOf(g.docId)}>{i + 1}. {nameOf(g.docId)} · p{g.page + 1}</span>
-        <button type="button" class="rounded px-1 hover:bg-zinc-200 dark:hover:bg-zinc-700" aria-label={`Rotate ${label(g, i)}`} onclick={() => rotate(i)}>⟳</button>
-        <button type="button" class="rounded px-1 hover:bg-zinc-200 dark:hover:bg-zinc-700" aria-label={`Remove ${label(g, i)}`} onclick={() => remove(i)}>✕</button>
-      </div>
-    </li>
-  {/each}
-</ol>
+        <div
+          data-tile={g.key}
+          tabindex="0"
+          role="button"
+          aria-label={label(g, i)}
+          aria-roledescription="sortable page"
+          class="flex aspect-[3/4] cursor-pointer items-center justify-center overflow-hidden rounded-md bg-zinc-100 outline-none dark:bg-zinc-950"
+          onclick={() => jumpTo(g)}
+          onkeydown={(e) => onKey(e, i)}
+        >
+          <canvas use:thumb={{ docId: g.docId, page: g.page }} class="max-h-full max-w-full shadow ring-1 ring-black/5 transition-transform" style:transform={`rotate(${g.rotate}deg)`}></canvas>
+        </div>
+        <div class="flex items-center gap-1 text-xs text-zinc-500">
+          <span class="min-w-0 flex-1 truncate font-mono" title={nameOf(g.docId)}>{i + 1}{docs.length > 1 ? ` · ${nameOf(g.docId)}` : ""} · p{g.page + 1}</span>
+          <button type="button" class="rounded px-1 opacity-60 group-hover:opacity-100 hover:bg-zinc-200 dark:hover:bg-zinc-800" aria-label={`Rotate ${label(g, i)}`} onclick={() => rotate(i)}>⟳</button>
+          <button type="button" class="rounded px-1 opacity-60 group-hover:opacity-100 hover:bg-zinc-200 dark:hover:bg-zinc-800" aria-label={`Remove ${label(g, i)}`} onclick={() => remove(i)}>✕</button>
+        </div>
+      </li>
+    {/each}
+  </ol>
+  <p class="mt-3 text-[11px] leading-relaxed text-zinc-500">Drag, or focus and press <kbd>Alt</kbd>+arrows to reorder. <kbd>R</kbd> rotates, <kbd>Delete</kbd> removes. Used by Merge.</p>
+</div>

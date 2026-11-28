@@ -14,7 +14,6 @@ test("merge two files in an order set with the keyboard", async ({ page }) => {
     { name: "a.pdf", bytes: numbered(2) },
     { name: "b.pdf", bytes: numbered(1) },
   ]);
-  await page.getByRole("tab", { name: "Pages" }).click();
   const tiles = page.getByRole("button", { name: /^[ab]\.pdf page \d+, position/ });
   await expect(tiles).toHaveCount(3);
   // Move b.pdf's page to the front: focus it, Alt+Left twice.
@@ -34,11 +33,26 @@ test("merge two files in an order set with the keyboard", async ({ page }) => {
   expect(firstLines(bytes)).toEqual(["Page 1 of 1", "Page 1 of 2"]);
 });
 
+test("the pages sidebar sits beside the document; clicking a page jumps to it", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, numbered(5), "five.pdf");
+  const sidebar = page.getByRole("complementary", { name: "Pages" });
+  await expect(sidebar).toBeVisible();
+  await expect(page.locator("canvas.overlay").first()).toBeVisible();
+  const doc = await page.locator("#canvasPanel").boundingBox();
+  const side = await sidebar.boundingBox();
+  expect(side!.x).toBeGreaterThanOrEqual(doc!.x + doc!.width - 1); // to the right
+  await expect(page.getByRole("tab")).toHaveCount(0);
+
+  await sidebar.getByRole("button", { name: /^five\.pdf page 5, position 5/ }).click();
+  await expect(page.locator('[data-page-num="5"]')).toBeInViewport();
+});
+
 test("split into three files downloads one zip", async ({ page }) => {
   await openApp(page);
   await loadPdf(page, numbered(5), "five.pdf");
   await chooseOps(page, ["Split"]);
-  await page.getByLabel("Ranges").fill("1-2,3,4-");
+  await page.getByLabel("Page ranges").fill("1-2,3,4-");
   const { bytes, name } = await runAndDownload(page);
   expect(name).toBe("five-split.zip");
   const zip = unzipList(bytes);
@@ -65,7 +79,7 @@ test("compress: the report shows sizes before and after", async ({ page }) => {
   await openApp(page);
   await loadPdf(page, fixtures.photo!(), "photo.pdf");
   await chooseOps(page, ["Compress"]);
-  await page.getByLabel("Compression preset").selectOption("small");
+  await page.getByRole("radiogroup", { name: "Compression preset" }).getByText("Small").click();
   const { bytes } = await runAndDownload(page);
   expect(bytes.length).toBeLessThan(fixtures.photo!().length / 10);
   await expect(page.locator("#report")).toContainText(/in kb: \d+ · out kb: \d+/);

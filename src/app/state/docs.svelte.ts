@@ -21,7 +21,7 @@ export interface GridPage {
 }
 
 export const docs: DocEntry[] = $state([]);
-export const ui = $state({ activeId: null as DocId | null, view: "redact" as "redact" | "pages" });
+export const ui = $state({ activeId: null as DocId | null });
 export const grid: GridPage[] = $state([]);
 
 /** Redaction boxes per doc, page space. Coordinates are never logged. */

@@ -6,6 +6,7 @@
   import { applyRedactions, renderPage } from "../actions.svelte.ts";
   import { activeDoc, boxCount, boxes, previews } from "../state/docs.svelte.ts";
   import { job } from "../state/pipeline.svelte.ts";
+  import { input, label, panelHeader } from "../ui.ts";
 
   let { touchDraw }: { touchDraw: boolean } = $props();
 
@@ -141,28 +142,34 @@
 </script>
 
 {#if doc && shownId}
-  <div class="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-card bg-white/90 p-2 shadow-sm backdrop-blur dark:bg-zinc-900/90">
-    <button id="redactBtn" type="button" class="rounded-md bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50" disabled={job.running || pending <= 0} onclick={applyRedactions}>
+  <div class={panelHeader}>
+    <h2 class={label}>Output</h2>
+    <span class="min-w-0 truncate text-sm text-zinc-500" title={doc.name}>{doc.name}{previews[doc.id] ? " · redacted preview" : ""}</span>
+    <label class="ml-auto shrink-0 text-sm">
+      <span class="sr-only">Go to page</span>
+      <input class={[input, "w-36 py-1"]} type="number" min="1" max={doc.pages} placeholder="Go to page" bind:value={jump} onkeydown={(e) => e.key === "Enter" && goTo()} />
+    </label>
+    <button id="redactBtn" type="button" class="shrink-0 rounded-lg bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-40" disabled={job.running || pending <= 0} onclick={applyRedactions}>
       Apply redactions{pending > 0 ? ` (${pending})` : ""}
     </button>
-    <span class="text-sm text-zinc-600 dark:text-zinc-400">Draw boxes over anything to remove. Click a box to delete it before applying.</span>
-    <label class="ml-auto text-sm">
-      <span class="sr-only">Go to page</span>
-      <input class="w-28 rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-950" type="number" min="1" max={doc.pages} placeholder="Go to page" bind:value={jump} onkeydown={(e) => e.key === "Enter" && goTo()} />
-    </label>
   </div>
 
-  <div bind:this={container} class="flex flex-col items-center gap-6">
-    {#each Array.from({ length: doc.pages }, (_, i) => i) as page (page)}
-      <div class="w-full max-w-3xl" data-page-num={page + 1}>
-        <div class="mb-1 text-xs text-zinc-500">Page {page + 1} of {doc.pages}</div>
-        <div class="relative overflow-hidden rounded-md bg-white shadow" use:pageView={{ id: shownId, page }}>
-          <canvas class="page block h-auto min-h-8 w-full"></canvas>
-          <canvas class="overlay absolute inset-0 h-full w-full cursor-crosshair" aria-label={`Page ${page + 1}: drag to draw a redaction box`}></canvas>
+  <div id="canvasPanel" bind:this={container} class="min-h-0 flex-1 overflow-auto bg-zinc-50 p-6 dark:bg-zinc-950/60">
+    <p class="mb-4 text-center text-xs text-zinc-500">Drag over anything to remove it. Click a box to delete it before applying.</p>
+    <div class="flex flex-col items-center gap-6">
+      {#each Array.from({ length: doc.pages }, (_, i) => i) as page (page)}
+        <div class="w-full max-w-3xl scroll-mt-4" data-page-num={page + 1}>
+          <div class="mb-1.5 font-mono text-[11px] tracking-wider text-zinc-500 uppercase">Page {page + 1} / {doc.pages}</div>
+          <div class="relative overflow-hidden rounded-md bg-white shadow-lg ring-1 ring-black/5 dark:ring-white/10" use:pageView={{ id: shownId, page }}>
+            <!-- Letter-size placeholder until rendered, so the layout barely moves as pages load. -->
+            <canvas class="page block h-auto min-h-8 w-full" width="612" height="792"></canvas>
+            <canvas class="overlay absolute inset-0 h-full w-full cursor-crosshair" aria-label={`Page ${page + 1}: drag to draw a redaction box`}></canvas>
+          </div>
         </div>
-      </div>
-    {/each}
+      {/each}
+    </div>
   </div>
 {:else}
-  <p class="text-sm text-zinc-600">Select a file to redact.</p>
+  <div class={panelHeader}><h2 class={label}>Output</h2></div>
+  <p class="p-6 text-sm text-zinc-500">Select a file to redact.</p>
 {/if}

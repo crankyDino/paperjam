@@ -16,8 +16,8 @@
 </script>
 
 {#if r}
-  <section id="report" aria-labelledby="report-h" class="rounded-card bg-white p-4 shadow-sm dark:bg-zinc-900">
-    <h2 id="report-h" class="mb-1 font-semibold">Verification of the output</h2>
+  <section id="report" aria-labelledby="report-h" class="border-b border-zinc-200 p-5 dark:border-zinc-800">
+    <h3 id="report-h" class="mb-2 font-mono text-[11px] font-medium tracking-[0.2em] text-zinc-500 uppercase">Verification</h3>
     <p class={["mb-3 text-sm font-medium", r.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"]} data-testid="report-summary">
       <span aria-hidden="true">{r.ok ? "✓" : "✗"}</span>
       {r.ok ? "All checks passed" : "Some checks failed — the file was not downloaded"}

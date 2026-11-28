@@ -15,15 +15,25 @@ export const OP_LABELS: Record<OpName, string> = {
 
 export const pipeline = $state({ ops: ["redact"] as OpName[] });
 
+function defaultSettings() {
+  return {
+    redact: { mode: "true" as RedactOptions["mode"], flattenDpi: 130 },
+    rasterise: { dpi: 150, format: "jpeg", jpegQuality: 0.85 } as Required<Omit<RasteriseOptions, "pages">>,
+    compress: { preset: "balanced" } as CompressOptions,
+    split: { by: "ranges", ranges: "1-" } as SplitOptions,
+    encrypt: { permissions: ["print"] as Permission[] },
+  };
+}
+
 /** Per-op settings. Passwords are NOT here: they stay in their form fields
  *  until submit and are cleared right after (SPEC §6.3). */
-export const settings = $state({
-  redact: { mode: "true" as RedactOptions["mode"], flattenDpi: 130 },
-  rasterise: { dpi: 150, format: "jpeg", jpegQuality: 0.85 } as Required<Omit<RasteriseOptions, "pages">>,
-  compress: { preset: "balanced" } as CompressOptions,
-  split: { by: "ranges", ranges: "1-" } as SplitOptions,
-  encrypt: { permissions: ["print"] as Permission[] },
-});
+export const settings = $state(defaultSettings());
+
+/** "Reset all": back to a single Redact step with default settings. */
+export function resetPipeline(): void {
+  pipeline.ops = ["redact"];
+  Object.assign(settings, defaultSettings());
+}
 
 export function plan(): Plan {
   return planPipeline(pipeline.ops.map((op) => ({ op, options: {} })));

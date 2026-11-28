@@ -64,7 +64,7 @@ export function handleAction(a: ErrorAction): void {
       document.getElementById("report")?.scrollIntoView({ behavior: "smooth" });
       break;
     case "show-matches":
-      ui.view = "redact";
+      document.getElementById("canvasPanel")?.scrollIntoView({ behavior: "smooth" });
       break;
     case "enter-password":
       // The prompt is already open for the op that needs it.

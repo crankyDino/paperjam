@@ -62,13 +62,18 @@ export async function loadPdfs(page: Page, files: { name: string; bytes: Uint8Ar
 /** Page-space rect → viewport points over page `pageIndex`'s overlay. */
 async function screenRect(page: Page, pageIndex: number, rect: [number, number, number, number]) {
   const overlay = page.locator("canvas.overlay").nth(pageIndex);
+  // On narrow layouts the document sits below the controls: bring it into
+  // view so the page renders (pages render lazily).
+  await overlay.scrollIntoViewIfNeeded();
   await expect(overlay).toHaveAttribute("data-scale", /.+/, { timeout: 15_000 });
   // Scroll the box itself into view first, then measure: scrolling after
   // measuring would move the target.
   await overlay.evaluate((el: HTMLCanvasElement, r) => {
+    const panel = document.getElementById("canvasPanel")!;
+    panel.scrollIntoView({ block: "start" });
     const k = el.getBoundingClientRect().height / el.height;
     const y = (r[1] * Number(el.dataset.scale) - Number(el.dataset.originY)) * k;
-    document.getElementById("canvasPanel")!.scrollTop += el.getBoundingClientRect().top + y - 150;
+    panel.scrollTop += el.getBoundingClientRect().top + y - panel.getBoundingClientRect().top - 100;
   }, rect);
   return (await overlay.evaluate((el: HTMLCanvasElement, r) => {
     const { scale, originX, originY } = el.dataset;
@@ -109,15 +114,14 @@ export async function downloadBytes(d: Download): Promise<Uint8Array> {
   return new Uint8Array(readFileSync((await d.path())!));
 }
 
-/** Set the chosen operations to exactly `labels`, in that order. */
+/** Set the chosen operations to exactly `labels` (toggle buttons). */
 export async function chooseOps(page: Page, labels: string[]): Promise<void> {
-  const chosen = page.getByRole("list", { name: "Chosen operations" });
-  for (;;) {
-    const remove = chosen.getByRole("button", { name: /^Remove / });
-    if ((await remove.count()) === 0) break;
-    await remove.first().click();
+  const group = page.getByRole("group", { name: "Operations" });
+  for (const b of await group.getByRole("button").all()) {
+    const name = (await b.getAttribute("data-op-label"))!;
+    const on = (await b.getAttribute("aria-pressed")) === "true";
+    if (on !== labels.includes(name)) await b.click();
   }
-  for (const l of labels) await page.locator("#addOp").selectOption({ label: l });
 }
 
 /** Click Run and wait for the download. */
