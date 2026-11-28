@@ -44,10 +44,20 @@ function build(pages: PageSpec[], extra?: (doc: mupdf.PDFDocument) => void): Uin
   return out;
 }
 
+export function numbered(n: number): Uint8Array {
+  return build(Array.from({ length: n }, (_, i) => ({ content: textLine(72, 700, `Page ${i + 1} of ${n}`) })));
+}
+
 const STD_PAGE = textLine(72, 700, `Public intro ${SECRET} public outro`) + textLine(72, 680, "Second line stays readable");
 
 export const fixtures: Record<string, () => Uint8Array> = {
   plain: () => build([{ content: STD_PAGE }]),
+
+  /** `n` pages, each saying "Page <k> of <n>" (1-based). */
+  numbered: () => numbered(5),
+
+  /** ~200 pages, for performance (SPEC §9). */
+  large: () => numbered(200),
 
   canary: () =>
     build([{ content: textLine(72, 700, `Intro ${CANARY.text} outro`) }], (doc) => {
