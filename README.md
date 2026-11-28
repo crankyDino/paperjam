@@ -1,22 +1,34 @@
 # paperjam
 
-Offline PDF redaction in your browser that **removes** what you black out, instead of covering it up.
+An offline PDF toolkit that runs in your browser. Nothing is uploaded: the app is one local page with no network access.
 
-You draw boxes over anything sensitive. The text, image pixels and drawings under each box are deleted from the PDF itself. Everything else stays real, selectable, searchable text. Nothing is uploaded: the app is one local page with no network access.
+| Operation | What it does |
+|---|---|
+| **Redact** | **Removes** what you black out (text, image pixels, drawings), instead of covering it up. Everything else stays real, searchable text. |
+| **Merge / Split** | Combine files with pages in any order, rotated or dropped; split by ranges (`1-3,5,7-`), every N pages, or one file per page. |
+| **Encrypt / Remove password** | AES-256 only, with print/copy/edit/comment permissions. Remove a password you know. |
+| **Rasterise** | Turn pages into images. No text survives, so the result isn't searchable. |
+| **Compress** | Lossless rewrite, or also shrink images to 150 dpi (balanced) or 96 dpi (small). |
 
-Forked from [Offline PDF Redactor](https://github.com/vbookshelf/Offline-PDF-Redactor), which flattened every page to an image. That approach is still available as an export mode.
+Operations can be chained. They always run in a safe order: remove password → merge/split → redact → rasterise → compress → encrypt.
+
+Forked from [Offline PDF Redactor](https://github.com/vbookshelf/Offline-PDF-Redactor), which flattened every page to an image. That approach is still available as the **Flatten to images** redaction mode.
 
 ## Use it
 
 1. Clone this repo and build it (needs [Bun](https://bun.sh)): `bun install && bun run build`.
-2. Open `dist/index.html` by double-clicking it. No server needed. Keep the files in `dist/` together.
-3. Drop in a PDF, draw boxes, click **Apply redactions**, then **Export redacted PDF**.
+2. Open `dist/index.html` by double-clicking it. No server needed: it's a single file.
+3. Open one or more PDFs, pick the operations, adjust their settings, then click **Run and download**.
+
+To redact: draw boxes over anything sensitive on the **Redact** view, click **Apply redactions** to preview the result, then run. Click inside a box to delete it, as long as it hasn't been applied yet. On a phone or tablet, use the **Touch: Draw / Scroll** button in the top bar to switch between drawing and scrolling.
+
+To merge: open several files, arrange pages on the **Pages** view (drag, or focus a page and use <kbd>Alt</kbd>+arrows; <kbd>R</kbd> rotates, <kbd>Delete</kbd> removes), then run **Merge**.
+
+**Keep working on the output** loads the result back in, for example to redact a merged file.
 
 To use it from other devices, see [Host it](#host-it).
 
-Click inside a box to delete it, as long as it hasn't been applied yet. On a phone or tablet, use the **Touch: Draw / Scroll** button in the top bar to switch between drawing and scrolling.
-
-## Export modes
+## Redaction modes
 
 | | True redaction (default) | Flatten to images |
 |---|---|---|
@@ -31,61 +43,91 @@ Use **Flatten** if you can't be sure what a PDF contains, for example when the a
 - **Under each box:** text glyphs (also from embedded drawings, called Form XObjects), image pixels (the image data itself is changed, not just covered), and vector drawings that the box covers.
 - **Annotations and form fields:** these are turned into ordinary page content when the file is opened, so they're redacted like anything else. Their hidden text, such as comment bodies and field values, is not kept.
 - **Document-wide data, stripped on export:** document info and XMP metadata, bookmarks, attachments, JavaScript and auto-run actions, form data, links, page thumbnails, structure tags, page labels and earlier saved revisions. Fonts are cut down to only the characters still shown.
-- **Password protection:** the output is saved without encryption.
+- **Password protection:** the output is saved without encryption, unless you also chain **Encrypt**.
 
 ## Verification
 
-After export, the app opens the new file from scratch and checks it:
+Every operation opens its output from scratch and checks it, rather than trusting the code that made it. If any check fails, the file is **not** downloaded, and you have to confirm before you can download it anyway.
 
-- page count matches;
-- no metadata, bookmarks, attachments, forms, scripts or annotations remain;
-- no character sits under any box (in Flatten mode: no text at all);
-- every box shows as solid black.
+| Operation | Checks |
+|---|---|
+| Redact | page count; no metadata, bookmarks, attachments, forms, scripts or annotations; no character under any box (Flatten: no text at all); every box solid black |
+| Merge / Split | page totals; every page has the text of its source page |
+| Encrypt | encrypted with AES-256; locked without the password; opens with the user and owner passwords; page count |
+| Remove password | opens without a password; page count |
+| Rasterise | page count; no extractable text |
+| Compress | page count; text unchanged on every page. Reports sizes before and after |
 
-If any check fails, the file is **not** downloaded, and you have to confirm before you can download it anyway.
+Redaction also **warns** you if text you redacted still appears somewhere you didn't box, such as a name you blacked out on page 1 that's also on page 4.
 
-It also **warns** you if text you redacted still appears somewhere you didn't box, such as a name you blacked out on page 1 that's also on page 4.
-
-You can also check the file yourself: open the exported PDF, select all, copy, and paste into a text editor. Or run `pdftotext redacted.pdf -`.
+You can also check the file yourself: open the exported PDF, select all, copy, and paste into a text editor. Or run `pdftotext redacted.pdf -`. The output's SHA-256 is shown next to the download.
 
 ## What it can't protect against
 
 - **Anything outside your boxes stays.** Draw with a margin, because a partly covered letter can still be read.
 - **Box size and position** can hint at what was there, like the length of a name. Every redaction method has this problem.
 - **Hidden layers** are kept in True mode. The app warns you when a PDF has layers; use Flatten for those.
+- **Images with transparency** are kept at full resolution by Compress; the report says so.
+- **Passwords can't contain commas** (a limit of MuPDF's save options); the app refuses them rather than cutting them short.
 - Always look over the output before sharing it.
 
 ## Security
 
-- **No network access.** A Content-Security-Policy blocks all connections (`connect-src 'none'`), remote scripts, images and `eval`. This was tested in a Chromium-based browser opened from `file://`: `fetch`, `sendBeacon`, `<img>` and `<script>` to remote hosts were all blocked.
-- **One PDF engine.** MuPDF (WebAssembly) handles rendering, redaction and verification. This replaces PDF.js 3.11 (affected by CVE-2024-4367) and jsPDF from the original app.
-- **Checksums.** `dist/SHA256SUMS` lists the hashes of the built files.
+- **No network access.** The page's Content-Security-Policy is:
+  ```
+  default-src 'none'; script-src 'self' 'wasm-unsafe-eval' <hashes>; style-src 'self' <hashes>;
+  img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'none';
+  object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'
+  ```
+  `connect-src 'none'` blocks every connection. The inlined script and stylesheet are allowed by SHA-256 hashes the build computes, so there is no `'unsafe-inline'` and no `'unsafe-eval'`. `'wasm-unsafe-eval'` is the one relaxation: WebAssembly needs it. The test suite opens the built file from `file://` and asserts zero network requests and zero CSP violations.
+- **One PDF engine.** MuPDF (WebAssembly) does all parsing, rendering, redaction, encryption and verification, in a Web Worker. This replaces PDF.js 3.11 (affected by CVE-2024-4367) and jsPDF from the original app.
+- **Checksums.** `dist/SHA256SUMS` lists the hash of the built file.
+
+## Privacy and logs
+
+The app keeps a log in memory to help diagnose problems (**Logs** in the top bar: filter, copy, download as `.log`, clear). It's gone when you close the tab, and only settings are saved (in `localStorage`).
+
+- One line per entry, in `logfmt`: `2026-11-28T10:15:05.411Z level=event evt=op.done op=compress doc=d3f… in_kb=840 out_kb=512 ms=1204`.
+- Only an allowlisted set of fields can be logged: random document IDs, counts, sizes, timings, settings and error codes. **Never** file names, file contents, extracted text, passwords, box positions or metadata values. A test runs every operation on a file whose name, text and password are canary strings and checks that none of them reach the log.
+- **Settings → Logging** turns logging off, or on **verbose** mode, which adds debug entries and stack traces with paths and file names removed.
+
+Error messages say what happened and what you can do. Each has a code, listed in [docs/error-codes.md](docs/error-codes.md).
 
 ## Develop
 
-Requires [Bun](https://bun.sh).
+Requires [Bun](https://bun.sh). Tests also use poppler (`pdftotext`, `pdfinfo`, `pdfimages`), `unzip`, and `qpdf` when installed, as independent checks on the output. In CI all of them are required.
 
 ```sh
 bun install
-bun test           # engine tests: builds tricky PDFs, redacts them, checks with MuPDF + poppler's pdftotext
-bun run typecheck
-bun run build      # writes dist/ (WASM inlined so dist/index.html works from file://)
+bun run test        # Vitest: every operation on generated PDFs, the worker protocol, logging, errors
+bun run typecheck   # TypeScript 7 + svelte-check
+bun run build       # writes dist/index.html (one file: JS, CSS, worker and WASM inlined)
+bun run build:e2e   # same, with test hooks, into dist-e2e/
+bunx playwright install chromium firefox webkit
+bun run test:e2e    # Playwright on dist/ from file:// (WebKit runs in CI, or with PW_WEBKIT=1)
+bun run check       # all of the above
 ```
 
-| File | Purpose |
+| Path | Purpose |
 |---|---|
-| `src/engine.ts` | Open, render, redact, sanitize, export, verify (MuPDF; no DOM, so it's testable) |
-| `src/app.ts` | UI: loading, drawing boxes, export flow, report |
-| `src/index.html` | Page markup |
-| `src/styles.css` | Styles |
-| `build.ts` | Bundles everything into a classic script with the WASM embedded (gzip + base64) |
-| `test/` | Fixtures (generated, not binary) and tests |
+| `src/contracts.ts` | Types shared by UI, worker and (later) server: `Engine`, ops, reports, errors |
+| `src/engine/` | MuPDF engine, framework-free: `core.ts`, `ops/*.ts`, `verify/*.ts`, `local.ts`, worker entry |
+| `src/rpc.ts`, `src/protocol.ts` | Typed worker client: transferable buffers, progress, crash recovery |
+| `src/router.ts` | Where ops run (local for now), logging, errors → `AppError` |
+| `src/pipeline.ts` | Op order, invalid chains, running a chain |
+| `src/errors.ts`, `src/log.ts` | Error catalogue; allowlisted logfmt logger |
+| `src/ranges.ts`, `src/zip.ts` | Page-range parser; store-only zip writer |
+| `src/app/` | Svelte 5 UI: components and runes state |
+| `build/plugins.ts` | Single-file build: inlined WASM, classic worker, CSP hashes, `SHA256SUMS` |
+| `test/engine`, `test/unit` | Vitest tests (fixtures are generated, not binary) |
+| `test/e2e` | Playwright tests |
+| `docs/roadmap/` | Specs and the TDD plan |
 
 `dist/` is not committed; build it yourself.
 
 ## Host it
 
-`dist/` holds three static files (`index.html`, `styles.css`, `app.bundle.js`). Any static web server can serve them; PDFs are still processed only in the visitor's browser.
+`dist/` holds one static file, `index.html` (plus `SHA256SUMS`). Any static web server can serve it; PDFs are still processed only in the visitor's browser.
 
 The setup below runs the app on one machine and serves it through an existing nginx on another. Replace `APP_IP`, `NGINX_IP` and the ports with yours.
 

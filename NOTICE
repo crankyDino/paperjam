@@ -15,7 +15,15 @@ Forked from Offline PDF Redactor
   The UI (layout, styles, drawing interaction) is derived from that project,
   used under the MIT License. Its original notice is kept in LICENSE-MIT-original.
 
-MuPDF.js (npm package "mupdf"), bundled into dist/app.bundle.js
+MuPDF.js (npm package "mupdf"), bundled into dist/index.html
   Copyright (C) 2004-2026 Artifex Software, Inc.
   https://mupdf.com — source: https://cgit.ghostscript.com/mupdf.git/
   Licensed under the GNU Affero General Public License v3.0 or later.
+
+Svelte (npm package "svelte"), compiled into dist/index.html
+  Copyright (c) 2016-2026 Svelte Contributors
+  https://github.com/sveltejs/svelte — Licensed under the MIT License.
+
+Tailwind CSS (npm package "tailwindcss"), compiled into dist/index.html
+  Copyright (c) Tailwind Labs, Inc.
+  https://github.com/tailwindlabs/tailwindcss — Licensed under the MIT License.

@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "check": "bun run typecheck && bun run test && bun run build && bun run build:e2e && bun run test:e2e",
-    "build:e2e": "vite build --mode e2e --outDir dist-e2e"
+    "build:e2e": "vite build --mode e2e --outDir dist-e2e",
+    "docs:errors": "bun build/error-codes.ts"
   },
   "dependencies": {
     "mupdf": "1.28.6"
