@@ -2,6 +2,8 @@
 
 An offline PDF toolkit that runs in your browser. Nothing is uploaded: the app is one local page with no network access.
 
+![paperjam: controls on the left, the document output on the right](docs/images/screenshot.png)
+
 | Operation | What it does |
 |---|---|
 | **Redact** | **Removes** what you black out (text, image pixels, drawings), instead of covering it up. Everything else stays real, searchable text. |
