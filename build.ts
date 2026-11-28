@@ -52,7 +52,7 @@ try {
 const wasm = await Bun.file(WASM).bytes();
 const wasmB64 = Buffer.from(Bun.gzipSync(wasm, { level: 9 })).toString("base64");
 
-const script = `/*! Redacted — AGPL-3.0-or-later. Includes MuPDF.js (C) Artifex Software, Inc., AGPL-3.0-or-later. */
+const script = `/*! paperjam — AGPL-3.0-or-later. Includes MuPDF.js (C) Artifex Software, Inc., AGPL-3.0-or-later. */
 (async () => {
 "use strict";
 const b64 = "${wasmB64}";

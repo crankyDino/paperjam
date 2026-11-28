@@ -1,4 +1,4 @@
-# Redacted
+# paperjam
 
 Offline PDF redaction in your browser that **removes** what you black out, instead of covering it up.
 
@@ -94,25 +94,25 @@ The setup below runs the app on one machine and serves it through an existing ng
 Create the folder and a systemd service that serves it with Python's built-in server, as a normal user:
 
 ```sh
-sudo mkdir -p /var/www/redacted && sudo chown $USER:$USER /var/www/redacted
+sudo mkdir -p /var/www/paperjam && sudo chown $USER:$USER /var/www/paperjam
 ```
 
-`/etc/systemd/system/redacted.service`:
+`/etc/systemd/system/paperjam.service`:
 
 ```ini
 [Unit]
-Description=Redacted static files
+Description=paperjam static files
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=youruser
-ExecStart=/usr/bin/python3 -m http.server 1122 --bind APP_IP -d /var/www/redacted
+ExecStart=/usr/bin/python3 -m http.server 1122 --bind APP_IP -d /var/www/paperjam
 Restart=always
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadOnlyPaths=/var/www/redacted
+ReadOnlyPaths=/var/www/paperjam
 InaccessiblePaths=/run/docker.sock /var/run/docker.sock
 
 [Install]
@@ -120,7 +120,7 @@ WantedBy=multi-user.target
 ```
 
 ```sh
-sudo systemctl daemon-reload && sudo systemctl enable --now redacted
+sudo systemctl daemon-reload && sudo systemctl enable --now paperjam
 sudo ufw allow from NGINX_IP to any port 1122 proto tcp   # only nginx may reach it
 ```
 
@@ -128,7 +128,7 @@ sudo ufw allow from NGINX_IP to any port 1122 proto tcp   # only nginx may reach
 
 ### nginx server (`NGINX_IP`)
 
-`/etc/nginx/sites-available/redacted`:
+`/etc/nginx/sites-available/paperjam`:
 
 ```nginx
 server {
@@ -146,7 +146,7 @@ server {
 ```
 
 ```sh
-sudo ln -s /etc/nginx/sites-available/redacted /etc/nginx/sites-enabled/
+sudo ln -s /etc/nginx/sites-available/paperjam /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 sudo ufw allow from 192.168.0.0/24 to any port 8081 proto tcp   # your LAN
 ```
@@ -158,10 +158,10 @@ The headers stop other sites from framing the page; a `<meta>` CSP can't do that
 From your dev machine:
 
 ```sh
-bun run build && rsync -avz --delete dist/ youruser@APP_IP:/var/www/redacted/
+bun run build && rsync -avz --delete dist/ youruser@APP_IP:/var/www/paperjam/
 ```
 
-No restart needed. Check with `curl -s http://NGINX_IP:8081/ | grep -o '<title>.*</title>'`, which should print `<title>Redacted</title>`. Then open `http://NGINX_IP:8081/` from another device: a curl on the nginx server itself bypasses its firewall, so it doesn't prove other devices can connect.
+No restart needed. Check with `curl -s http://NGINX_IP:8081/ | grep -o '<title>.*</title>'`, which should print `<title>paperjam</title>`. Then open `http://NGINX_IP:8081/` from another device: a curl on the nginx server itself bypasses its firewall, so it doesn't prove other devices can connect.
 
 ### Troubleshooting
 
@@ -169,8 +169,8 @@ No restart needed. Check with `curl -s http://NGINX_IP:8081/ | grep -o '<title>.
 |---|---|---|
 | Browser: "connection has timed out" | nginx server's firewall drops port 8081 | `sudo ufw status \| grep 8081`; if empty, add the `ufw allow` rule above |
 | Times out even with the rule | The browser's device isn't on the subnet you allowed (VPN, guest Wi-Fi, other subnet) | Allow its subnet, or `sudo ufw allow 8081/tcp` |
-| `502 Bad Gateway` | nginx can't reach the app server | On the app server: `systemctl status redacted`; `ufw` rule for `NGINX_IP` on 1122 |
-| Service fails with `status=217/USER` | `User=` names an account that doesn't exist | Fix `User=`, then `sudo systemctl daemon-reload && sudo systemctl reset-failed redacted && sudo systemctl restart redacted` |
+| `502 Bad Gateway` | nginx can't reach the app server | On the app server: `systemctl status paperjam`; `ufw` rule for `NGINX_IP` on 1122 |
+| Service fails with `status=217/USER` | `User=` names an account that doesn't exist | Fix `User=`, then `sudo systemctl daemon-reload && sudo systemctl reset-failed paperjam && sudo systemctl restart paperjam` |
 | Directory listing instead of the app | Nothing deployed yet | Run the deploy command |
 
 ## License

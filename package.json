@@ -1,5 +1,5 @@
 {
-  "name": "redacted",
+  "name": "paperjam",
   "version": "2.0.0",
   "description": "Offline, in-browser PDF redaction that removes the underlying content (MuPDF.js).",
   "license": "AGPL-3.0-or-later",
