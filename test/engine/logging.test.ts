@@ -20,6 +20,16 @@ async function everyOp(engine: ReturnType<typeof createRouter>) {
   await engine.run({ op: "redact", inputs: [doc.id], options: { boxes: { 0: boxesFor(bytes, 0, CANARY.text) }, mode: "true" } });
   await engine.run({ op: "redact", inputs: [doc.id], options: { boxes: {}, mode: "flatten" } });
   await engine.run({ op: "rasterise", inputs: [doc.id], options: { dpi: 50 } });
+  const locked = await engine.run({
+    op: "encrypt",
+    inputs: [doc.id],
+    options: { userPassword: CANARY.password, ownerPassword: CANARY.password + "-owner", permissions: ["modify"] },
+  });
+  await engine.run({ op: "decrypt", inputs: locked.outputs, options: { password: CANARY.password } });
+  await engine.run({ op: "decrypt", inputs: locked.outputs, options: { password: CANARY.password + "-wrong" } }).catch(() => {});
+  await engine.run({ op: "encrypt", inputs: [doc.id], options: { ownerPassword: CANARY.password + ",comma" } }).catch(() => {});
+  await engine.run({ op: "merge", inputs: [doc.id, doc.id], options: {} });
+  await engine.run({ op: "split", inputs: [doc.id], options: { by: "page" } });
   // Errors, too: a failing load and an op on a released doc.
   await engine.load(new TextEncoder().encode(`${CANARY.text} not a pdf`)).catch(() => {});
   await engine.release(doc.id);
