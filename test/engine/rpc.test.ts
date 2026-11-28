@@ -62,9 +62,14 @@ describe("engine client over MessageChannel", () => {
     client.dispose();
   });
 
-  test("engine errors keep their code across the boundary", async () => {
+  test("engine errors arrive as AppErrors with the catalogue title and hint", async () => {
     const client = createEngineClient(fakeWorker);
-    await expect(client.load(new TextEncoder().encode("not a pdf"))).rejects.toMatchObject({ code: "E_NOT_PDF" });
+    await expect(client.load(new TextEncoder().encode("not a pdf"))).rejects.toMatchObject({
+      code: "E_NOT_PDF",
+      title: "That file isn't a PDF",
+      hint: "Check the file type, or export it to PDF first",
+      severity: "error",
+    });
     client.dispose();
   });
 
@@ -77,6 +82,28 @@ describe("engine client over MessageChannel", () => {
     expect(seen.length).toBeGreaterThan(0);
     expect([...seen].sort((a, b) => a - b)).toEqual(seen);
     expect(seen.at(-1)).toBe(1);
+    client.dispose();
+  });
+});
+
+describe("worker crash recovery", () => {
+  test.each(["error", "messageerror"] as const)("a worker %s rejects in-flight calls with E_WORKER_CRASH, then a new worker serves", async (kind) => {
+    const workers: ReturnType<typeof fakeWorker>[] = [];
+    const crashes: unknown[] = [];
+    const client = createEngineClient(() => {
+      const w = fakeWorker();
+      workers.push(w);
+      return w;
+    }, { onCrash: (e) => crashes.push(e) });
+
+    const inFlight = client.load(fixtures.multiPage!());
+    workers[0]!.crash(kind);
+    await expect(inFlight).rejects.toMatchObject({ code: "E_WORKER_CRASH", actions: ["retry", "open-logs"] });
+    expect(crashes).toHaveLength(1);
+    expect(workers).toHaveLength(2);
+
+    const doc = await client.load(fixtures.plain!());
+    expect(doc.pages).toBe(1);
     client.dispose();
   });
 });

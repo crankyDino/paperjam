@@ -6,6 +6,13 @@ import * as mupdf from "mupdf";
 
 export const SECRET = "SECRET-7731";
 
+/** Strings that must never appear in logs (SPEC §8.4 privacy test). */
+export const CANARY = {
+  text: "CANARYTEXT-5521",
+  name: "CANARYNAME-5521.pdf",
+  password: "CANARYPW-5521",
+} as const;
+
 type Box = [number, number, number, number];
 
 interface PageSpec {
@@ -41,6 +48,11 @@ const STD_PAGE = textLine(72, 700, `Public intro ${SECRET} public outro`) + text
 
 export const fixtures: Record<string, () => Uint8Array> = {
   plain: () => build([{ content: STD_PAGE }]),
+
+  canary: () =>
+    build([{ content: textLine(72, 700, `Intro ${CANARY.text} outro`) }], (doc) => {
+      doc.setMetaData("info:Title", CANARY.name);
+    }),
 
   rotated: () => build([{ content: STD_PAGE, rotate: 90 }]),
 

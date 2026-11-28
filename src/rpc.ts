@@ -2,7 +2,8 @@
 // with transferable ArrayBuffers, never copied (SPEC §5.2).
 
 import type { Engine, OpRequest } from "./contracts.ts";
-import { EngineError } from "./engine/errors.ts";
+import type { AppError } from "./contracts.ts";
+import { appError } from "./errors.ts";
 import type { CallMessage, Method, PortLike, ReplyMessage, SerializedEngineError } from "./protocol.ts";
 
 export interface WorkerLike extends PortLike {
@@ -15,16 +16,21 @@ export interface EngineClient extends Engine {
   dispose(): void;
 }
 
+export interface ClientOptions {
+  /** The worker died. In-flight calls were rejected with E_WORKER_CRASH and a
+   *  fresh worker started; documents must be re-opened (their IDs are gone). */
+  onCrash?: (e: AppError) => void;
+}
+
 interface Pending {
   resolve(v: unknown): void;
   reject(e: unknown): void;
   onProgress?: (p: number) => void;
 }
 
-export function toEngineError(s: SerializedEngineError): EngineError {
-  const e = new EngineError(s.code, { op: s.op, msg: s.msg });
-  if (s.cause) (e as { cause?: unknown }).cause = s.cause;
-  return e;
+/** Rebuild a worker-side EngineError as a user-facing AppError. */
+export function fromWire(s: SerializedEngineError): AppError {
+  return appError(s.code, { op: s.op, cause: s.cause });
 }
 
 /** Move a Uint8Array's buffer if it owns all of it; otherwise copy first. */
@@ -32,23 +38,48 @@ function ownedBuffer(bytes: Uint8Array): Uint8Array {
   return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
 }
 
-export function createEngineClient(spawn: () => WorkerLike): EngineClient {
-  const worker = spawn();
+export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions = {}): EngineClient {
   const pending = new Map<number, Pending>();
   let nextId = 1;
+  let disposed = false;
+  let worker = start();
 
-  worker.addEventListener("message", (e: MessageEvent) => {
-    const m = e.data as ReplyMessage;
-    const p = pending.get(m.id);
-    if (!p) return;
-    if (m.kind === "progress") return p.onProgress?.(m.value);
-    pending.delete(m.id);
-    if (m.kind === "ok") p.resolve(m.value);
-    else p.reject(toEngineError(m.error));
-  });
-  worker.start?.();
+  function start(): WorkerLike {
+    const w = spawn();
+    w.addEventListener("message", (e: MessageEvent) => {
+      if (w !== worker) return;
+      const m = e.data as ReplyMessage;
+      const p = pending.get(m.id);
+      if (!p) return;
+      if (m.kind === "progress") return p.onProgress?.(m.value);
+      pending.delete(m.id);
+      if (m.kind === "ok") p.resolve(m.value);
+      else p.reject(fromWire(m.error));
+    });
+    const onDeath = () => {
+      if (w === worker && !disposed) crashed();
+    };
+    w.addEventListener("error", onDeath);
+    w.addEventListener("messageerror", onDeath);
+    w.start?.();
+    return w;
+  }
+
+  function failAll(code: "E_WORKER_CRASH") {
+    for (const p of pending.values()) p.reject(appError(code));
+    pending.clear();
+  }
+
+  function crashed() {
+    const dead = worker;
+    worker = start();
+    dead.terminate();
+    failAll("E_WORKER_CRASH");
+    opts.onCrash?.(appError("E_WORKER_CRASH"));
+  }
 
   function call<T>(method: Method, args: unknown[], transfer: Transferable[] = [], onProgress?: (p: number) => void): Promise<T> {
+    if (disposed) return Promise.reject(appError("E_WORKER_CRASH"));
     const id = nextId++;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onProgress });
@@ -69,9 +100,9 @@ export function createEngineClient(spawn: () => WorkerLike): EngineClient {
     render: (id, page, scale) => call("render", [id, page, scale]),
     release: (id) => call("release", [id]),
     dispose() {
+      disposed = true;
       worker.terminate();
-      for (const p of pending.values()) p.reject(new EngineError("E_WORKER_CRASH", { msg: "disposed" }));
-      pending.clear();
+      failAll("E_WORKER_CRASH");
     },
   };
 }
