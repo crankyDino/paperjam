@@ -44,6 +44,38 @@ function build(pages: PageSpec[], extra?: (doc: mupdf.PDFDocument) => void): Uin
   return out;
 }
 
+function photoDoc(masked: boolean): Uint8Array {
+  const doc = new mupdf.PDFDocument();
+  const font = doc.addSimpleFont(new mupdf.Font("Helvetica"));
+  const w = 1600, h = 1200;
+  const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, w, h], false);
+  const px = pix.getPixels();
+  let seed = 7;
+  const noise = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 32) - 16;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 3;
+    px[i] = (x * 255) / w + noise();
+    px[i + 1] = (y * 255) / h + noise();
+    px[i + 2] = 128 + noise();
+  }
+  let image = new mupdf.Image(pix);
+  if (masked) {
+    const m = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, w, h], false);
+    m.clear(200);
+    image = new mupdf.Image(pix, new mupdf.Image(m));
+  }
+  const img = doc.addImage(image);
+  // A soft mask must be DeviceGray (ISO 32000 §11.6.5.3); MuPDF writes ICC.
+  if (masked) img.get("SMask").put("ColorSpace", doc.newName("DeviceGray"));
+  const res = doc.addObject({ Font: { F1: font }, XObject: { Im1: img } });
+  // 288 x 216 pt = 4 x 3 in.
+  const content = "q 288 0 0 216 72 400 cm /Im1 Do Q\n" + textLine(72, 700, "Photo page caption");
+  doc.insertPage(-1, doc.addPage([0, 0, 612, 792], 0, res, content));
+  const out = doc.saveToBuffer("").asUint8Array().slice();
+  doc.destroy();
+  return out;
+}
+
 export function numbered(n: number): Uint8Array {
   return build(Array.from({ length: n }, (_, i) => ({ content: textLine(72, 700, `Page ${i + 1} of ${n}`) })));
 }
@@ -58,6 +90,13 @@ export const fixtures: Record<string, () => Uint8Array> = {
 
   /** ~200 pages, for performance (SPEC §9). */
   large: () => numbered(200),
+
+  /** A 1600x1200 photo-like image drawn at 4x3 inches (400 dpi), plus text.
+   *  Saved uncompressed, so lossless compression has work to do. */
+  photo: () => photoDoc(false),
+
+  /** Like `photo`, but the image has a soft mask (transparency). */
+  photoMasked: () => photoDoc(true),
 
   canary: () =>
     build([{ content: textLine(72, 700, `Intro ${CANARY.text} outro`) }], (doc) => {

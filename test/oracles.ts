@@ -15,6 +15,7 @@ export const tools = {
   pdfinfo: hasTool("pdfinfo"),
   qpdf: hasTool("qpdf"),
   unzip: hasTool("unzip"),
+  pdfimages: hasTool("pdfimages"),
 };
 
 /** In CI every oracle must be present, so tests never silently skip. */
@@ -84,4 +85,26 @@ export function unzipList(bytes: Uint8Array): { names: string[]; ok: boolean } {
 /** Extract one entry of a zip to bytes. */
 export function unzipEntry(bytes: Uint8Array, name: string): Uint8Array {
   return withTempFile(bytes, ".zip", (p) => new Uint8Array(execFileSync("unzip", ["-p", p, name])));
+}
+
+export interface ImageListing {
+  page: number;
+  type: string;
+  width: number;
+  height: number;
+  enc: string;
+  xppi: number;
+  yppi: number;
+}
+
+/** `pdfimages -list`: every image placement with its effective resolution. */
+export function pdfImages(bytes: Uint8Array): ImageListing[] {
+  return withTempFile(bytes, ".pdf", (p) => {
+    const stdout = spawnSync("pdfimages", ["-list", p], { encoding: "utf8" }).stdout;
+    const lines = stdout.split("\n").slice(2).filter((l) => l.trim());
+    return lines.map((l) => {
+      const c = l.trim().split(/\s+/);
+      return { page: +c[0]!, type: c[2]!, width: +c[3]!, height: +c[4]!, enc: c[8]!, xppi: +c[12]!, yppi: +c[13]! };
+    });
+  });
 }

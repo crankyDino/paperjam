@@ -30,6 +30,7 @@ async function everyOp(engine: ReturnType<typeof createRouter>) {
   await engine.run({ op: "encrypt", inputs: [doc.id], options: { ownerPassword: CANARY.password + ",comma" } }).catch(() => {});
   await engine.run({ op: "merge", inputs: [doc.id, doc.id], options: {} });
   await engine.run({ op: "split", inputs: [doc.id], options: { by: "page" } });
+  await engine.run({ op: "compress", inputs: [doc.id], options: { preset: "small" } });
   // Errors, too: a failing load and an op on a released doc.
   await engine.load(new TextEncoder().encode(`${CANARY.text} not a pdf`)).catch(() => {});
   await engine.release(doc.id);

@@ -5,6 +5,7 @@ import * as mupdf from "mupdf";
 import type { DocId, DocInfo, Engine, OpName, OpRequest, OpResult, RenderedPage } from "../contracts.ts";
 import { hasLayers, looksLikePdf, openPdf, renderPage, withPage } from "./core.ts";
 import { EngineError } from "./errors.ts";
+import { compress } from "./ops/compress.ts";
 import { decrypt, encrypt } from "./ops/crypt.ts";
 import { merge, split } from "./ops/pages.ts";
 import { rasterise } from "./ops/rasterise.ts";
@@ -18,6 +19,7 @@ const OPS: Partial<Record<OpName, Op<never>>> = {
   split: split as Op<never>,
   encrypt: encrypt as Op<never>,
   decrypt: decrypt as Op<never>,
+  compress: compress as Op<never>,
 };
 
 interface StoredDoc {
