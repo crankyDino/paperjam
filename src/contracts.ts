@@ -64,6 +64,8 @@ export interface RenderedPage {
 }
 
 export interface Engine {
+  /** Resolves once the engine is up. */
+  ping(): Promise<{ engine_version: string }>;
   /** Take ownership of a PDF's bytes. The buffer may be transferred. */
   load(bytes: Uint8Array): Promise<DocInfo>;
   run<O>(req: OpRequest<O>, onProgress?: (p: number) => void): Promise<OpResult>;

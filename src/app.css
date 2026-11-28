@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-accent-50: oklch(0.97 0.02 250);
+  --color-accent-500: oklch(0.58 0.17 255);
+  --color-accent-600: oklch(0.52 0.18 258);
+  --color-accent-700: oklch(0.45 0.17 260);
+  /* High-contrast colour for boxes not yet applied (SPEC §7.3). */
+  --color-redact-fill: rgb(220 38 38 / 0.35);
+  --color-redact-stroke: rgb(220 38 38 / 0.95);
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent-500);
+    outline-offset: 2px;
+  }
+  /* Touch "scroll" mode: let touches pan the page instead of drawing. */
+  .scroll-mode canvas.overlay {
+    touch-action: auto;
+  }
+  canvas.overlay {
+    touch-action: none;
+  }
+}

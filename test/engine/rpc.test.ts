@@ -86,6 +86,24 @@ describe("engine client over MessageChannel", () => {
   });
 });
 
+describe("startup", () => {
+  test("ping reports the engine version once MuPDF is up", async () => {
+    const client = createEngineClient(fakeWorker);
+    expect(await client.ping()).toMatchObject({ engine_version: expect.stringMatching(/^\d+\.\d+/) });
+    client.dispose();
+  });
+
+  test("an engine that fails to start answers every call with E_WASM_INIT", async () => {
+    const client = createEngineClient(() => {
+      const { port1, port2 } = new MessageChannel();
+      serveEngine(port2 as unknown as Parameters<typeof serveEngine>[0], Promise.reject(new Error("no wasm")));
+      return Object.assign(port1 as unknown as WorkerLike, { terminate: () => port1.close() });
+    });
+    await expect(client.ping()).rejects.toMatchObject({ code: "E_WASM_INIT", severity: "fatal" });
+    client.dispose();
+  });
+});
+
 describe("worker crash recovery", () => {
   test.each(["error", "messageerror"] as const)("a worker %s rejects in-flight calls with E_WORKER_CRASH, then a new worker serves", async (kind) => {
     const workers: ReturnType<typeof fakeWorker>[] = [];
@@ -106,4 +124,21 @@ describe("worker crash recovery", () => {
     expect(doc.pages).toBe(1);
     client.dispose();
   });
+
+  test("a worker that keeps crashing is not restarted forever", async () => {
+    let spawned = 0;
+    const crashes: unknown[] = [];
+    const client = createEngineClient(() => {
+      spawned++;
+      const w = fakeWorker();
+      queueMicrotask(() => w.crash());
+      return w;
+    }, { onCrash: (e) => crashes.push(e), maxRestarts: 3 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(spawned).toBe(4); // first start + 3 restarts
+    expect(crashes).toHaveLength(4);
+    await expect(client.load(fixtures.plain!())).rejects.toMatchObject({ code: "E_WORKER_CRASH" });
+    client.dispose();
+  });
 });
+

@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { SECRET, boxesFor, fixtures } from "../fixtures.ts";
 import { popplerText } from "../oracles.ts";
-import { DIST, downloadBytes, drawBox, loadPdf, openApp, waitForEngine } from "./harness.ts";
+import { DIST, drawBox, loadPdf, openApp, runAndDownload } from "./harness.ts";
 
 const html = () => readFileSync(join(DIST, "index.html"), "utf8");
 const csp = () => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html())![1]!;
@@ -37,6 +37,11 @@ test.describe("built file (static)", () => {
     for (const s of styles) expect(directive("style-src")).toContain(hash(s));
   });
 
+  test("the release build has no test hooks", () => {
+    expect(html()).not.toContain("__paperjam");
+    expect(html()).not.toContain("simulated worker crash");
+  });
+
   test("dist is one page plus SHA256SUMS, and the sums match", () => {
     expect(readdirSync(DIST).sort()).toEqual(["SHA256SUMS", "index.html"]);
     const lines = readFileSync(join(DIST, "SHA256SUMS"), "utf8").trim().split("\n");
@@ -47,29 +52,24 @@ test.describe("built file (static)", () => {
   });
 });
 
-test("opens from file:// and starts the PDF engine with no CSP violations", async ({ page }) => {
+test("opens from file://, starts the PDF engine in a worker, no CSP violations", async ({ page }) => {
   const s = await openApp(page);
-  await waitForEngine(page);
   await expect(page.locator("#dropzone")).toBeVisible();
   expect(await s.cspViolations()).toEqual([]);
 });
 
 test("no <style> elements are injected at runtime", async ({ page }) => {
   await openApp(page);
-  await waitForEngine(page);
   expect(await page.locator("style").count()).toBe(bodies("style").length);
 });
 
 test("a full load → redact → export session makes zero network requests", async ({ page }) => {
   const s = await openApp(page);
-  await waitForEngine(page);
   const bytes = fixtures.plain!();
   await loadPdf(page, bytes);
   await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[0]!);
   await page.locator("#redactBtn").click();
-  const dl = page.waitForEvent("download");
-  await page.locator("#exportBtn").click();
-  const out = await downloadBytes(await dl);
+  const { bytes: out } = await runAndDownload(page);
   const text = popplerText(out);
   expect(text).not.toContain(SECRET);
   expect(text).toContain("Public intro");

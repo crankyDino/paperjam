@@ -22,7 +22,15 @@ export function mupdfNoImportMeta(): Plugin {
     enforce: "pre",
     transform(code, id) {
       if (!/node_modules[\\/]mupdf[\\/]dist[\\/].*\.js$/.test(id)) return null;
-      return { code: code.replaceAll("import.meta.url", "globalThis.location.href"), map: null };
+      // A fixed, valid base URL: inside a blob: worker location.href is not one.
+      return {
+        code: code
+          .replaceAll("import.meta.url", JSON.stringify("file:///mupdf/"))
+          // Node-only branch, never taken in a browser. Left as a dynamic
+          // import, the bundler would add a module-only preload helper.
+          .replace(/import\("(?:node:)?(?:module|fs)"\)/g, 'Promise.reject(new Error("node only"))'),
+        map: null,
+      };
     },
   };
 }
@@ -71,15 +79,20 @@ export function inlineBodies(html: string, tag: "script" | "style"): string[] {
  */
 export function cspHashes(): Plugin {
   let outDir = "dist";
+  let failed = false;
   return {
     name: "paperjam:csp-hashes",
     enforce: "post",
     configResolved(c) {
       outDir = c.build.outDir;
     },
+    buildEnd(error) {
+      failed = !!error;
+    },
     // Runs on the written file: other plugins inline scripts/styles during
     // generateBundle, so only the file on disk is final.
     closeBundle() {
+      if (failed) return; // don't mask the real error
       const htmlPath = join(outDir, "index.html");
       const src = readFileSync(htmlPath, "utf8");
       if (!src.includes("__CSP__")) throw new Error("index.html has no __CSP__ placeholder");
@@ -89,6 +102,66 @@ export function cspHashes(): Plugin {
       const files = readdirSync(outDir).filter((f) => f !== "SHA256SUMS").sort();
       const sums = files.map((f) => `${createHash("sha256").update(readFileSync(join(outDir, f))).digest("hex")}  ${f}`);
       writeFileSync(join(outDir, "SHA256SUMS"), sums.join("\n") + "\n");
+    },
+  };
+}
+
+const WORKER_ID = "virtual:engine-worker";
+const NODE_ONLY = ["module", "node:fs", "node:module", "fs"];
+
+/**
+ * `virtual:engine-worker` exports the engine worker's source as a string, to
+ * start with `new Worker(blobURL)` as a CLASSIC worker. Chromium refuses
+ * module workers from blob: URLs on file:// pages, and MuPDF uses top-level
+ * await, so the bundle is wrapped in an async function (like the page itself
+ * was in the original build). Built separately, as one chunk.
+ */
+export function engineWorker(entry: string, define: Record<string, string>): Plugin {
+  let mode = "production";
+  return {
+    name: "paperjam:engine-worker",
+    configResolved(c) {
+      mode = c.mode;
+    },
+    resolveId: (id) => (id === WORKER_ID ? "\0" + WORKER_ID : null),
+    async load(id) {
+      if (id !== "\0" + WORKER_ID) return null;
+      const { build } = await import("vite");
+      const result = await build({
+        configFile: false,
+        mode,
+        logLevel: "warn",
+        define,
+        plugins: [mupdfNoImportMeta(), mupdfWasm()],
+        build: {
+          write: false,
+          modulePreload: false,
+          minify: true,
+          target: "es2022",
+          rollupOptions: {
+            input: entry,
+            external: NODE_ONLY,
+            output: { format: "es", inlineDynamicImports: true },
+          },
+        },
+      });
+      const outputs = (Array.isArray(result) ? result : [result]) as { output: { type: string; code?: string }[] }[];
+      const chunks = outputs.flatMap((o) => o.output).filter((c) => c.type === "chunk");
+      if (chunks.length !== 1) this.error(`engine worker must be one chunk, got ${chunks.length}`);
+      const code = chunks[0]!.code!;
+      // A classic script can't contain module syntax: let the JS engine
+      // decide, by parsing the bundle as an async function body.
+      try {
+        const AsyncFunction = (async () => {}).constructor as new (body: string) => unknown;
+        new AsyncFunction(code);
+      } catch (e) {
+        const at = code.indexOf("import.meta");
+        this.error(`engine worker can't run as a classic script: ${(e as Error).message}${at >= 0 ? ` near: ${code.slice(Math.max(0, at - 80), at + 60)}` : ""}`);
+      }
+      // Start-up failures go to the boot module (calls then get E_WASM_INIT);
+      // anything else is rethrown so the page sees a worker error.
+      const wrapped = `(async()=>{\n${code}\n})().catch((e)=>{const f=globalThis.__engineBootFailed;if(f)f(e);else setTimeout(()=>{throw e})});`;
+      return `export default ${JSON.stringify(wrapped)};`;
     },
   };
 }

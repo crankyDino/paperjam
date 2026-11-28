@@ -19,11 +19,20 @@ export function serializeError(e: unknown): SerializedEngineError {
 }
 
 export function serveEngine(port: PortLike, engine: Engine | Promise<Engine>): void {
-  const ready = Promise.resolve(engine);
+  const ready = Promise.resolve(engine).catch((cause) => {
+    throw new EngineError("E_WASM_INIT", { msg: "engine failed to start", cause });
+  });
+  ready.catch(() => {}); // reported per call, not as an unhandled rejection
   const reply = (m: ReplyMessage, transfer: Transferable[] = []) => port.postMessage(m, transfer);
 
   port.addEventListener("message", async (e: MessageEvent) => {
     const { id, method, args } = e.data as CallMessage;
+    if ((method as string) === "__crash" && import.meta.env.MODE === "e2e") {
+      setTimeout(() => {
+        throw new Error("simulated worker crash");
+      });
+      return;
+    }
     try {
       const eng = await ready;
       const fn = eng[method] as (...a: unknown[]) => Promise<unknown>;

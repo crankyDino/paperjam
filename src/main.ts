@@ -1,8 +1,15 @@
-import "./styles.css";
+import { mount } from "svelte";
+import "./app.css";
+import App from "./app/App.svelte";
+import { start } from "./app/actions.svelte.ts";
+import { installGlobalCapture } from "./app/capture.ts";
+import { crashEngineForTests } from "./app/engine.ts";
 
-// MuPDF reads its WASM bytes while its module initialises, so the setup must
-// finish before anything imports "mupdf". Static sibling imports don't
-// guarantee that once top-level await is involved; sequential dynamic
-// imports do.
-await import("./env/wasm-setup.ts");
-await import("./app.ts");
+installGlobalCapture();
+mount(App, { target: document.getElementById("app")! });
+void start();
+
+// Fault injection for e2e tests only; compiled out of the release build.
+if (import.meta.env.MODE === "e2e") {
+  (window as unknown as Record<string, unknown>).__paperjam = { crashEngine: crashEngineForTests };
+}

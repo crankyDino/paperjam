@@ -78,6 +78,10 @@ export function createLocalEngine(): Engine {
   };
 
   return {
+    async ping() {
+      return { engine_version: __ENGINE_VERSION__ };
+    },
+
     async load(bytes) {
       return put(bytes);
     },

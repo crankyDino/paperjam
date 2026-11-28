@@ -43,6 +43,15 @@ export function createRouter(targets: Targets): Engine {
   };
 
   return {
+    async ping() {
+      try {
+        const r = await local.ping();
+        logger?.event({ evt: "engine.ready", engine_version: r.engine_version });
+        return r;
+      } catch (e) {
+        return fail(e);
+      }
+    },
     async load(bytes) {
       try {
         const info = await local.load(bytes);

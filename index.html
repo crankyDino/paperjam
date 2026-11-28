@@ -2,134 +2,20 @@
   paperjam — offline PDF toolkit
   Forked from Offline PDF Redactor by vbookshelf (MIT), https://github.com/vbookshelf/Offline-PDF-Redactor
   License: AGPL-3.0-or-later (uses MuPDF.js by Artifex Software, AGPL-3.0-or-later)
-  Version: 2.0
 -->
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<!-- Nothing in this page may contact the network. Scripts and styles only from this folder. -->
+<!-- Nothing in this page may contact the network. Filled in by the build (SPEC §4.2). -->
 <meta http-equiv="Content-Security-Policy" content="__CSP__">
 <meta name="referrer" content="no-referrer">
 <title>paperjam</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22><rect x=%224%22 y=%222%22 width=%2216%22 height=%2220%22 rx=%222%22 fill=%22white%22 stroke=%22black%22 stroke-width=%221.5%22/><rect x=%226%22 y=%2210%22 width=%2212%22 height=%224%22 fill=%22black%22/></svg>">
 </head>
 <body>
-
-<div class="mobile-topbar">
-  <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Toggle menu" aria-expanded="false" aria-controls="sidebarPanel">
-    <svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
-      <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
-    </svg>
-    <svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
-      <line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/>
-    </svg>
-  </button>
-  <button id="drawToggle" type="button" aria-pressed="true" title="Touch: draw boxes or scroll the pages">Touch: Draw</button>
-</div>
-<div id="sidebarBackdrop" class="sidebar-backdrop"></div>
-
-<div class="layout">
-
-  <div class="sidebar" id="sidebarPanel">
-    <div class="sidebar-header">
-      <div class="sidebar-header-top">
-        <h1>paperjam</h1>
-      </div>
-      <p>Draw boxes, apply the redaction, then export.<br>
-        Click inside a box to delete it.
-      </p>
-    </div>
-
-    <input type="file" id="fileInput" accept="application/pdf,.pdf">
-
-    <div id="pageJumpRow">
-      <input type="number" id="pageJumpInput" min="1" placeholder="Go to page" disabled>
-    </div>
-
-    <div class="step-card" id="stepCard1">
-      <button id="redactBtn" class="danger-step" disabled>Apply redactions</button>
-    </div>
-
-    <div class="step-card" id="stepCard2">
-      <div id="exportOptions">
-        <div class="option-group-label">Export mode</div>
-
-        <label class="quality-option">
-          <input type="radio" name="exportMode" value="true" checked>
-          <span class="quality-option-text">
-            <strong>True redaction</strong>
-            <span>Removes the text, images and drawings under each box. Everything else stays real, searchable text.</span>
-          </span>
-        </label>
-
-        <label class="quality-option">
-          <input type="radio" name="exportMode" value="flatten">
-          <span class="quality-option-text">
-            <strong>Flatten to images</strong>
-            <span>Every page becomes a picture. No text survives at all. Larger file, not searchable.</span>
-          </span>
-        </label>
-
-        <div id="qualityGroup" class="export-hidden">
-          <div class="option-group-label spaced">Image quality</div>
-
-          <label class="quality-option">
-            <input type="radio" name="exportQuality" value="best">
-            <span class="quality-option-text">
-              <strong>Best quality</strong>
-              <span>Largest file, sharpest text and images</span>
-            </span>
-          </label>
-
-          <label class="quality-option">
-            <input type="radio" name="exportQuality" value="balanced" checked>
-            <span class="quality-option-text">
-              <strong>Balanced</strong>
-              <span>Good readability, moderate file size</span>
-            </span>
-          </label>
-
-          <label class="quality-option">
-            <input type="radio" name="exportQuality" value="small">
-            <span class="quality-option-text">
-              <strong>Small</strong>
-              <span>Smallest file size, quality can vary</span>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <button id="exportBtn" class="primary" disabled>Export redacted PDF</button>
-    </div>
-
-    <div id="status">Loading PDF engine…</div>
-
-    <div id="exportReport" class="report">
-      <h2>Verification of the exported file</h2>
-      <ul id="reportChecks"></ul>
-      <ul id="reportWarnings" class="warnings"></ul>
-      <button id="downloadAnywayBtn" type="button">Download anyway</button>
-      <div class="report-note">
-        The exported file is re-opened from scratch and checked, rather than trusting the code that made it.
-        Always look over the result yourself before sharing it.
-      </div>
-    </div>
-  </div>
-
-  <div class="canvas-panel" id="canvasPanel">
-    <div id="emptyState">
-      <div id="dropzone">
-        <div class="dz-title">Select or drag &amp; drop a PDF</div>
-        <div class="dz-sub">Nothing is uploaded. Everything happens in this browser tab.</div>
-      </div>
-    </div>
-    <div id="pages"></div>
-  </div>
-
-</div>
-
+<div id="app"></div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

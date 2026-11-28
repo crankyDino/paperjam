@@ -1,0 +1,52 @@
+<script lang="ts">
+  // Verification results (SPEC §7.1). Status is icon + text, never colour
+  // alone. Failed checks block the download until the user confirms.
+  import { CATALOGUE } from "../../errors.ts";
+  import { download } from "../actions.svelte.ts";
+  import { job, OP_LABELS } from "../state/pipeline.svelte.ts";
+
+  const r = $derived(job.result);
+
+  function downloadAnyway() {
+    if (window.confirm("Some checks failed. The file may still contain what you tried to remove or protect. Download it anyway?")) {
+      job.overridden = true;
+      void download();
+    }
+  }
+</script>
+
+{#if r}
+  <section id="report" aria-labelledby="report-h" class="rounded-card bg-white p-4 shadow-sm dark:bg-zinc-900">
+    <h2 id="report-h" class="mb-1 font-semibold">Verification of the output</h2>
+    <p class={["mb-3 text-sm font-medium", r.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"]} data-testid="report-summary">
+      <span aria-hidden="true">{r.ok ? "✓" : "✗"}</span>
+      {r.ok ? "All checks passed" : "Some checks failed — the file was not downloaded"}
+    </p>
+    {#each r.reports as step, si (si)}
+      <h3 class="mt-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">{OP_LABELS[step.op]}</h3>
+      <ul class="mt-1 flex flex-col gap-1" data-testid="checks">
+        {#each step.report.checks as c (c.id)}
+          <li class="flex gap-2 text-sm" data-check={c.id} data-pass={c.pass}>
+            <span aria-hidden="true" class={c.pass ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>{c.pass ? "✓" : "✗"}</span>
+            <span><span class="sr-only">{c.pass ? "Passed: " : "Failed: "}</span>{c.label}{#if c.detail}<span class="block text-xs text-zinc-500">{c.detail}</span>{/if}</span>
+          </li>
+        {/each}
+        {#each step.report.warnings as w, wi (wi)}
+          <li class="flex gap-2 text-sm" data-warning={w.code}>
+            <span aria-hidden="true" class="text-amber-700 dark:text-amber-400">!</span>
+            <span><span class="sr-only">Warning: </span>{CATALOGUE[w.code].title}<span class="block text-xs text-zinc-500">{w.detail}</span></span>
+          </li>
+        {/each}
+        {#if Object.keys(step.report.stats).length}
+          <li class="text-xs text-zinc-500">
+            {Object.entries(step.report.stats).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ")}
+          </li>
+        {/if}
+      </ul>
+    {/each}
+    {#if !r.ok}
+      <button type="button" class="mt-3 rounded-md border border-red-700 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 dark:text-red-400" onclick={downloadAnyway}>Download anyway…</button>
+    {/if}
+    <p class="mt-3 text-xs text-zinc-500">The output is re-opened from scratch and checked, rather than trusting the code that made it. Always look it over before sharing.</p>
+  </section>
+{/if}

@@ -1,0 +1,144 @@
+// Step 4: redaction at parity with the original UI, plus the toasts and
+// dialogs around it (SPEC §7, §8.3).
+
+import { expect, test } from "@playwright/test";
+import { SECRET, boxesFor, fixtures } from "../fixtures.ts";
+import { popplerText } from "../oracles.ts";
+import { clickAt, drawBox, loadPdf, openApp, runAndDownload, toast, touchDrag } from "./harness.ts";
+
+const pendingLabel = (page: import("@playwright/test").Page) => page.locator("#redactBtn");
+
+test("draw → apply → run: the downloaded file has the secret removed and the rest kept", async ({ page }) => {
+  await openApp(page);
+  const bytes = fixtures.plain!();
+  await loadPdf(page, bytes, "Payslip.pdf");
+  await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[0]!);
+  await expect(pendingLabel(page)).toHaveText(/Apply redactions \(1\)/);
+  await pendingLabel(page).click();
+  await expect(toast(page, "Applied 1 redaction")).toBeVisible();
+  const { bytes: out, name } = await runAndDownload(page);
+  expect(name).toBe("Payslip-redacted.pdf");
+  expect(popplerText(out)).not.toContain(SECRET);
+  expect(popplerText(out)).toContain("Public intro");
+});
+
+test("a box can be deleted by clicking it before it's applied, not after", async ({ page }) => {
+  await openApp(page);
+  const bytes = fixtures.plain!();
+  await loadPdf(page, bytes);
+  const box = boxesFor(bytes, 0, SECRET)[0]!;
+  await drawBox(page, 0, box);
+  await expect(pendingLabel(page)).toHaveText(/\(1\)/);
+  await clickAt(page, 0, box);
+  await expect(pendingLabel(page)).toBeDisabled();
+  await expect(page.getByText(/Redact · 0 boxes/)).toBeVisible();
+
+  await drawBox(page, 0, box);
+  await pendingLabel(page).click();
+  await expect(pendingLabel(page)).toBeDisabled(); // nothing pending
+  await clickAt(page, 0, box); // applied: clicking doesn't remove it
+  await expect(page.getByText(/Redact · 1 box\b/)).toBeVisible();
+});
+
+test("touch: drawing works in Draw mode and not in Scroll mode", async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 800, height: 900 } });
+  const page = await context.newPage();
+  await openApp(page);
+  const bytes = fixtures.plain!();
+  await loadPdf(page, bytes);
+  const box = boxesFor(bytes, 0, SECRET)[0]!;
+  const toggle = page.getByRole("button", { name: /^Touch:/ });
+  await toggle.click(); // → Scroll
+  await expect(toggle).toHaveText("Touch: Scroll");
+  await touchDrag(page, 0, box);
+  await expect(page.getByText(/Redact · 0 boxes/)).toBeVisible();
+  await toggle.click(); // → Draw
+  await touchDrag(page, 0, box);
+  await expect(page.getByText(/Redact · 1 box\b/)).toBeVisible();
+  await context.close();
+});
+
+test("the report shows every check with an icon and text, not colour alone", async ({ page }) => {
+  await openApp(page);
+  const bytes = fixtures.plain!();
+  await loadPdf(page, bytes);
+  await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[0]!);
+  await runAndDownload(page);
+  const checks = page.locator("[data-check]");
+  await expect(checks).toHaveCount(4);
+  for (const c of await checks.all()) {
+    await expect(c).toContainText("✓");
+    await expect(c).toContainText("Passed:");
+  }
+  await expect(page.locator("[data-check=text-under-boxes]")).toContainText("No text left under any box");
+  await expect(page.getByTestId("report-summary")).toHaveText(/✓\s*All checks passed/);
+  await expect(page.getByTestId("output-sha256")).toHaveText(/^[0-9a-f]{64}$/);
+});
+
+test("a leak warning appears when redacted text also appears elsewhere", async ({ page }) => {
+  await openApp(page);
+  const bytes = fixtures.repeated!();
+  await loadPdf(page, bytes);
+  await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[0]!);
+  await runAndDownload(page);
+  await expect(page.locator("[data-warning=E_REDACT_LEAK]")).toContainText("Redacted text still appears elsewhere");
+  await expect(toast(page, "Redacted text still appears elsewhere")).toBeVisible();
+});
+
+test("a file that isn't a PDF gets the E_NOT_PDF toast", async ({ page }) => {
+  await openApp(page);
+  await page.locator("#fileInput").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("just text") });
+  const t = toast(page, "That file isn't a PDF");
+  await expect(t).toBeVisible();
+  await expect(t).toContainText("Check the file type, or export it to PDF first");
+});
+
+test("encrypted file: password prompt, wrong password toast, then it opens", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.encrypted!(), "locked.pdf", { locked: true });
+  const dialog = page.getByRole("dialog", { name: "This PDF is password-protected" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Enter its password/).fill("nope");
+  await dialog.getByRole("button", { name: "Unlock" }).click();
+  await expect(toast(page, "Wrong password")).toBeVisible();
+  const retry = page.getByRole("dialog", { name: "Wrong password" });
+  await expect(retry.locator("input")).toHaveValue("");
+  await retry.locator("input").fill("pw");
+  await retry.getByRole("button", { name: "Unlock" }).click();
+  await expect(page.getByRole("list", { name: "Open files" })).toContainText("locked.pdf · 1 page");
+});
+
+test("a PDF with layers shows the layers warning", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.hiddenLayer!(), "layers.pdf");
+  await expect(toast(page, "This PDF has layers")).toContainText("Flatten to images");
+  await expect(page.getByTitle(/Has layers/)).toBeVisible();
+});
+
+test("toasts: errors stay, info goes after ~5 s; live regions match severity", async ({ page }) => {
+  await page.clock.install();
+  await openApp(page);
+  await page.locator("#fileInput").setInputFiles({ name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("nope") });
+  await loadPdf(page, fixtures.hiddenLayer!(), "layers.pdf");
+  const error = toast(page, "That file isn't a PDF");
+  const info = toast(page, "This PDF has layers");
+  await expect(error).toBeVisible();
+  await expect(info).toBeVisible();
+  await expect(page.getByRole("alert").filter({ has: error })).toHaveAttribute("aria-live", "assertive");
+  await expect(page.getByRole("status").filter({ has: info })).toHaveAttribute("aria-live", "polite");
+  await page.clock.runFor(6000);
+  await expect(info).toHaveCount(0);
+  await expect(error).toBeVisible();
+});
+
+test("WebAssembly unavailable → blocking E_WASM_INIT dialog, not a toast", async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (globalThis as { WebAssembly?: unknown }).WebAssembly;
+  });
+  await openApp(page, { waitForEngine: false });
+  const dialog = page.getByRole("dialog", { name: "The PDF engine couldn't start" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("WebAssembly must be enabled");
+  await expect(dialog.getByRole("button", { name: "Reload" })).toBeVisible();
+  await expect(page.locator("[data-toast]")).toHaveCount(0);
+});

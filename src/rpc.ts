@@ -20,6 +20,8 @@ export interface ClientOptions {
   /** The worker died. In-flight calls were rejected with E_WORKER_CRASH and a
    *  fresh worker started; documents must be re-opened (their IDs are gone). */
   onCrash?: (e: AppError) => void;
+  /** Restarts allowed without a successful reply in between. Default 3. */
+  maxRestarts?: number;
 }
 
 interface Pending {
@@ -42,6 +44,10 @@ export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions 
   const pending = new Map<number, Pending>();
   let nextId = 1;
   let disposed = false;
+  /** Crashed too often: stop restarting, fail every call. */
+  let dead = false;
+  let restarts = 0;
+  const maxRestarts = opts.maxRestarts ?? 3;
   let worker = start();
 
   function start(): WorkerLike {
@@ -53,6 +59,7 @@ export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions 
       if (!p) return;
       if (m.kind === "progress") return p.onProgress?.(m.value);
       pending.delete(m.id);
+      restarts = 0; // it works again
       if (m.kind === "ok") p.resolve(m.value);
       else p.reject(fromWire(m.error));
     });
@@ -71,15 +78,19 @@ export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions 
   }
 
   function crashed() {
-    const dead = worker;
-    worker = start();
-    dead.terminate();
+    const old = worker;
+    old.terminate();
     failAll("E_WORKER_CRASH");
+    if (restarts >= maxRestarts) dead = true;
+    else {
+      restarts++;
+      worker = start();
+    }
     opts.onCrash?.(appError("E_WORKER_CRASH"));
   }
 
   function call<T>(method: Method, args: unknown[], transfer: Transferable[] = [], onProgress?: (p: number) => void): Promise<T> {
-    if (disposed) return Promise.reject(appError("E_WORKER_CRASH"));
+    if (disposed || dead) return Promise.reject(appError("E_WORKER_CRASH"));
     const id = nextId++;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onProgress });
@@ -88,6 +99,7 @@ export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions 
   }
 
   return {
+    ping: () => call("ping", []),
     load(bytes) {
       const owned = ownedBuffer(bytes);
       return call("load", [owned], [owned.buffer as ArrayBuffer]);

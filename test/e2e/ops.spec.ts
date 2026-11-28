@@ -1,0 +1,92 @@
+// Steps 5–8 (UI side): page grid + merge/split, encrypt, compress, pipeline.
+
+import { expect, test } from "@playwright/test";
+import { fixtures, numbered } from "../fixtures.ts";
+import { pdfinfo, popplerPageCount, popplerText, unzipEntry, unzipList } from "../oracles.ts";
+import { chooseOps, loadPdf, loadPdfs, openApp, runAndDownload } from "./harness.ts";
+
+const firstLines = (pdf: Uint8Array) =>
+  Array.from({ length: popplerPageCount(pdf) }, (_, i) => popplerText(pdf, i + 1).trim().split("\n")[0]);
+
+test("merge two files in an order set with the keyboard", async ({ page }) => {
+  await openApp(page);
+  await loadPdfs(page, [
+    { name: "a.pdf", bytes: numbered(2) },
+    { name: "b.pdf", bytes: numbered(1) },
+  ]);
+  await page.getByRole("tab", { name: "Pages" }).click();
+  const tiles = page.getByRole("button", { name: /^[ab]\.pdf page \d+, position/ });
+  await expect(tiles).toHaveCount(3);
+  // Move b.pdf's page to the front: focus it, Alt+Left twice.
+  const last = page.getByRole("button", { name: /^b\.pdf page 1, position 3/ });
+  await last.focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(page.getByRole("button", { name: /^b\.pdf page 1, position 1/ })).toBeFocused();
+  // Delete a.pdf page 2.
+  await page.getByRole("button", { name: /^a\.pdf page 2, position 3/ }).focus();
+  await page.keyboard.press("Delete");
+  await expect(tiles).toHaveCount(2);
+
+  await chooseOps(page, ["Merge"]);
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("a-merged.pdf");
+  expect(firstLines(bytes)).toEqual(["Page 1 of 1", "Page 1 of 2"]);
+});
+
+test("split into three files downloads one zip", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, numbered(5), "five.pdf");
+  await chooseOps(page, ["Split"]);
+  await page.getByLabel("Ranges").fill("1-2,3,4-");
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("five-split.zip");
+  const zip = unzipList(bytes);
+  expect(zip.ok).toBe(true);
+  expect(zip.names).toEqual(["five-split-part-1.pdf", "five-split-part-2.pdf", "five-split-part-3.pdf"]);
+  expect(popplerPageCount(unzipEntry(bytes, zip.names[0]!))).toBe(2);
+  expect(firstLines(unzipEntry(bytes, zip.names[2]!))).toEqual(["Page 4 of 5", "Page 5 of 5"]);
+});
+
+test("encrypt: the download is AES-256 and the password fields are emptied", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.plain!(), "plain.pdf");
+  await chooseOps(page, ["Encrypt"]);
+  await page.getByLabel(/Password to open/).fill("open-me");
+  await page.getByLabel(/Owner password/).fill("owner-1");
+  const { bytes } = await runAndDownload(page);
+  expect(pdfinfo(bytes, "open-me")).toMatch(/Encrypted:\s+yes .*algorithm:AES-256/);
+  expect(pdfinfo(bytes)).toMatch(/Incorrect password/);
+  await expect(page.getByLabel(/Password to open/)).toHaveValue("");
+  await expect(page.getByLabel(/Owner password/)).toHaveValue("");
+});
+
+test("compress: the report shows sizes before and after", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.photo!(), "photo.pdf");
+  await chooseOps(page, ["Compress"]);
+  await page.getByLabel("Compression preset").selectOption("small");
+  const { bytes } = await runAndDownload(page);
+  expect(bytes.length).toBeLessThan(fixtures.photo!().length / 10);
+  await expect(page.locator("#report")).toContainText(/in kb: \d+ · out kb: \d+/);
+});
+
+test("pipeline: shows the enforced order; an invalid chain is explained and can't run", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.plain!());
+  await chooseOps(page, ["Encrypt", "Compress", "Redact"]);
+  await expect(page.getByTestId("run-order")).toHaveText("Runs as: Redact → Compress → Encrypt");
+  await chooseOps(page, ["Merge", "Split"]);
+  await expect(page.getByRole("alert").filter({ hasText: "Merge and split can't run together" })).toBeVisible();
+  await expect(page.locator("#exportBtn")).toBeDisabled();
+});
+
+test("redact → encrypt chain from the UI", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.plain!(), "chain.pdf");
+  await chooseOps(page, ["Redact", "Encrypt"]);
+  await page.getByLabel(/Owner password/).fill("o");
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("chain-redacted-encrypted.pdf");
+  expect(pdfinfo(bytes)).toMatch(/algorithm:AES-256/);
+});
