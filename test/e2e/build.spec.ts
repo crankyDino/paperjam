@@ -76,3 +76,12 @@ test("a full load → redact → export session makes zero network requests", as
   expect(s.network).toEqual([]);
   expect(await s.cspViolations()).toEqual([]);
 });
+
+test("the app fills the whole window, with no unstyled page background showing", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await openApp(page);
+  const root = await page.locator("#app > div").boundingBox();
+  expect(root!.height).toBe(1000);
+  const bg = (sel: string) => page.locator(sel).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await bg("body")).toBe(await bg("#app > div"));
+});

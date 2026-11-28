@@ -12,9 +12,15 @@
 }
 
 @layer base {
+  /* Every ancestor of the app's h-full root needs a height, including the
+     #app mount point; and the page behind it should match the theme. */
   html,
-  body {
+  body,
+  #app {
     height: 100%;
+  }
+  body {
+    @apply bg-zinc-100 dark:bg-zinc-950;
   }
   :focus-visible {
     outline: 2px solid var(--color-accent-500);
