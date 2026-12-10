@@ -1,6 +1,6 @@
 # paperjam — Image Spec: Images in the Browser Toolkit
 
-Status: Draft
+Status: Implemented, except §8 (steganography) and the optional WASM codecs. See §14.
 Repo: https://github.com/crankyDino/paperjam
 Depends on: Phase 2 (`SPEC.md`) complete. Relies on the `Engine` contract, `pipeline.ts`, the `AppError` catalogue and the verify-before-download rule.
 Date: 2026-12-09
@@ -249,3 +249,19 @@ Each step is a separate PR with green CI, as in SPEC §10.
 - HEIC: worth a WASM decoder, given licence and size?
 - Single-page `true` crop on vector pages: redact-outside-box vs render-to-image. Which preserves the user's expectation of "removed"?
 - Should the scrubber also run automatically on every output (opt-out), as the safest default?
+
+## 14. As built
+
+What the code does where it differs from, or adds to, the text above.
+
+- **Save as, not an Export op.** Image mode has a "Save as" section (PNG, JPEG, WebP, quality) that applies whenever "Merge to PDF" is off. The engine method is `Engine.exportImages` (§5.6). WebP needs `OffscreenCanvas`, so the option only shows where it exists.
+- **Image compress** is `compress` with a new `maxImageSide` option plus `jpegQuality`. Images are re-saved as JPEG even when they already fit, and a soft mask (transparency) is resampled with its image instead of being skipped. `/Mask` (colour-key and stencil masks) is still skipped with `E_DOWNSAMPLE_UNSUPPORTED`.
+- **Pixel size = point size.** The loader ignores a file's declared density, so one pixel is one page point and "Save as" at scale 1 is pixel-exact.
+- **EXIF.** MuPDF ignores orientation and copies JPEG bytes whole, EXIF and GPS included, so `images.ts` reads the orientation, applies it with the page matrix, and strips APP1/APP3–13/COM segments from the JPEG (keeps JFIF, ICC, Adobe). `scrub` does the same for JPEGs inside any PDF.
+- **Crop** raster pages (no text) are rebuilt from the cropped pixels as PNG, at the page's finest image resolution; a transparent area becomes white paper. Pages with text keep their content, lose everything outside the box by redaction (glyphs touching the box edge go too), and get a smaller MediaBox and CropBox.
+- **Merge to PDF.** `merge` takes `layout`. With a4/letter every page is laid out again from its original image; a document with no original (a cropped or redacted one) is laid out from its page rendered at 1 pt per pixel. `fit` copies pages as they are.
+- **Originals** are held per loaded document in the engine (`StoredDoc.original`) and released with it. Review items in §13 stay open.
+- **Batch.** With no Crop or Redact step, Image mode runs on every open image. With either, it runs on the selected file, like Redact in PDF mode.
+- **Mode switch** releases a finished job's outputs. "Keep working on the output" after Merge to PDF opens the PDF in PDF mode.
+- **Not built:** steganography (§8), WASM codecs (§5.3), HEIC, a pipeline `crop` step in PDF mode (by decision).
+- **Added:** `E_CROP_HIDES_ONLY`, `E_IMAGE_DECODE`, `E_IMAGE_TOO_LARGE`, `E_UNSUPPORTED_FORMAT` (`E_STEGO_NOT_FOUND` waits for §8). Pipeline order is `decrypt → merge/split → crop → redact → rasterise → compress → scrub → encrypt`, with crop conflicting with split, merge and redact.

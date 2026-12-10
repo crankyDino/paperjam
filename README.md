@@ -1,6 +1,6 @@
 # paperjam
 
-An offline PDF toolkit that runs in your browser. Nothing is uploaded: the app is one local page with no network access.
+An offline PDF and image toolkit that runs in your browser. Nothing is uploaded: the app is one local page with no network access.
 
 ![paperjam: controls on the left, the document output on the right](docs/images/screenshot.png)
 
@@ -10,9 +10,10 @@ An offline PDF toolkit that runs in your browser. Nothing is uploaded: the app i
 | **Merge / Split** | Combine files with pages in any order, rotated or dropped; split by ranges (`1-3,5,7-`), every N pages, or one file per page. |
 | **Encrypt / Remove password** | AES-256 only, with print/copy/edit/comment permissions. Remove a password you know. |
 | **Rasterise** | Turn pages into images. No text survives, so the result isn't searchable. |
+| **Image mode** | A **PDF \| Image** toggle above the controls. Images: crop (delete what's outside the box), redact, merge into one PDF (fit, A4 or Letter), compress (quality and longest side), scrub EXIF/GPS, save as PNG, JPEG or WebP. Images are converted to PDF pages when opened, so every check below applies to them too. |
 | **Compress** | Lossless rewrite, or also shrink images to 150 dpi (balanced) or 96 dpi (small). |
 
-Operations can be chained. They always run in a safe order: remove password → merge/split → redact → rasterise → compress → encrypt.
+Operations can be chained. They always run in a safe order: remove password → merge/split → crop → redact → rasterise → compress → scrub → encrypt.
 
 Forked from [Offline PDF Redactor](https://github.com/vbookshelf/Offline-PDF-Redactor), which flattened every page to an image. That approach is still available as the **Flatten to images** redaction mode.
 

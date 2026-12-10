@@ -10,6 +10,34 @@ import { engineUnderTest, failed } from "./harness.ts";
 
 const near = (a: number[], b: number[], tol = 40) => a.every((v, i) => Math.abs(v - b[i]!) <= tol);
 
+describe("redact: image pages", () => {
+  /** A distinctive slice of the stored JPEG scan data. */
+  const slice = (b: Uint8Array) => Buffer.from(b.subarray(Math.floor(b.length / 2), Math.floor(b.length / 2) + 40)).toString("latin1");
+
+  for (const mode of ["true", "flatten"] as const) {
+    test(`${mode}: the boxed pixels are black, checks pass, and the original picture data is gone from the file`, async () => {
+      const e = engineUnderTest();
+      const jpeg = bigJpeg(400, 300, 90);
+      const doc = await e.load(jpeg);
+      const r = await e.run({
+        op: "redact",
+        inputs: [doc.id],
+        options: { boxes: { 0: [[100, 100, 200, 200]] }, mode, flatten: { dpi: 72, format: "png" } },
+      });
+      expect(failed(r)).toEqual([]);
+      const out = await e.read(r.outputs[0]!);
+      const page = await e.render(r.outputs[0]!, 0, 1);
+      expect([page.width, page.height]).toEqual([400, 300]);
+      const at = (x: number, y: number) => [page.rgba[(y * 400 + x) * 4]!, page.rgba[(y * 400 + x) * 4 + 1]!, page.rgba[(y * 400 + x) * 4 + 2]!];
+      expect(near(at(150, 150), [0, 0, 0], 8)).toBe(true);
+      expect(at(20, 20)).not.toEqual([0, 0, 0]); // outside the box is still the picture
+      // The unredacted image stream must not survive anywhere in the output.
+      const original = slice(scanJpeg(jpeg).clean);
+      expect(Buffer.from(out).toString("latin1")).not.toContain(original);
+    });
+  }
+});
+
 describe("scrub", () => {
   test("EXIF, GPS and comments inside an image kept with keepMetadata are removed", async () => {
     const e = engineUnderTest();

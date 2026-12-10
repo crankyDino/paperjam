@@ -22,8 +22,11 @@
   function move(from: number, to: number) {
     if (to < 0 || to >= shown.length || from === to) return;
     const key = shown[from]!.key;
+    // `shown` shrinks as soon as the page leaves the grid, so find the target first.
+    const targetKey = shown[to]!.key;
     const [item] = grid.splice(at(from), 1);
-    grid.splice(to > from ? at(to) + 1 : at(to), 0, item!);
+    const target = grid.findIndex((g) => g.key === targetKey);
+    grid.splice(to > from ? target + 1 : target, 0, item!);
     announce = `Moved to position ${to + 1} of ${shown.length}`;
     queueMicrotask(() => document.querySelector<HTMLElement>(`[data-tile="${key}"]`)?.focus());
   }
