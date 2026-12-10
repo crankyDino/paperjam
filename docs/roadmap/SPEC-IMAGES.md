@@ -265,3 +265,32 @@ What the code does where it differs from, or adds to, the text above.
 - **Mode switch** releases a finished job's outputs. "Keep working on the output" after Merge to PDF opens the PDF in PDF mode.
 - **Not built:** steganography (§8), WASM codecs (§5.3), HEIC, a pipeline `crop` step in PDF mode (by decision).
 - **Added:** `E_CROP_HIDES_ONLY`, `E_IMAGE_DECODE`, `E_IMAGE_TOO_LARGE`, `E_UNSUPPORTED_FORMAT` (`E_STEGO_NOT_FOUND` waits for §8). Pipeline order is `decrypt → merge/split → crop → redact → rasterise → compress → scrub → encrypt`, with crop conflicting with split, merge and redact.
+
+## 15. Flagged for the next dev cycle
+
+Gaps in tests and checks left by the first implementation. Close these first.
+
+**Not run at all**
+- Playwright specs (`test/e2e/images.spec.ts` and the existing suite) have not run against this build. The dev box has no browser.
+- The Image mode UI has never been opened in a browser: toggle placement, crop drawing and dimming, per-mode file lists and page grid, Save as, zip download, "Keep working on the output".
+- The §12 step 1 spikes: `OffscreenCanvas` and `createImageBitmap` inside the worker from `file://` in Chromium, Firefox and WebKit.
+
+**Run only against stand-ins**
+- WebP/AVIF decode and WebP encode are tested with injected fakes, not a real browser codec.
+- The 100 MP limit test uses a JPEG header that claims the size, not a real large file.
+
+**Oracles skipped on the dev box**
+- poppler (`pdftotext`, `pdfinfo`, `pdfimages`, `pdftoppm`), `qpdf` and `exiftool` are missing there, so `assertValidPdf` does nothing and 12 older tests fail. New tests use MuPDF renders and raw-byte scans instead. Re-run everything on a machine with the tools, and add `pdfimages`, `pdftoppm` and `exiftool` checks to the image tests (SPEC §11).
+- CI must have every oracle (the existing `CI` guard does this for the old set; add `exiftool`).
+
+**Missing coverage**
+- Crop on a rotated or offset-CropBox page is checked by pixels only, not by an independent renderer.
+- No test of Merge to PDF with mixed rotation (`PageRef.rotate`) under a4/letter.
+- No test of progressive or CMYK JPEGs through the loader and `scanJpeg`.
+- Transparent PNG through crop (flattens to white) has no test or UI warning.
+- Redact "Keep file as is" on JPEG pages is checked for the canary, but not on PNG pages.
+- `TDD-PLAN.md` has no image steps yet.
+
+**Still open from §13**
+- Memory cap and a canary test for the retained originals.
+- Single-file size budget before any WASM codec is added.
