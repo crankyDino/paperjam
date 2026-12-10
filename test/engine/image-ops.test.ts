@@ -128,7 +128,7 @@ describe("exportImages", () => {
 });
 
 describe("compress: Image mode (maxImageSide)", () => {
-  async function compressed(bytes: Uint8Array, options: Parameters<typeof engineUnderTest>[0] extends never ? never : object) {
+  async function compressed(bytes: Uint8Array, options: object) {
     const e = engineUnderTest();
     const doc = await e.load(bytes);
     const r = await e.run({ op: "compress", inputs: [doc.id], options: { preset: "balanced", ...options } });

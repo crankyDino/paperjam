@@ -118,7 +118,8 @@ export function createLocalEngine(opts: LocalEngineOptions = {}): Engine {
       try {
         const originals = req.inputs.map((id) => get(id).original);
         const { outputs, report } = op(inputs, req.options as never, { progress: (p) => onProgress?.(p), originals });
-        const source = req.inputs.every((id) => get(id).info.source === "image") ? "image" : "pdf";
+        // Merged pages are a real PDF now; anything else made from images is still image-sourced.
+        const source = req.op !== "merge" && req.inputs.every((id) => get(id).info.source === "image") ? "image" : "pdf";
         return { outputs: outputs.map((b) => put(b, source).id), report };
       } catch (e) {
         if (e instanceof EngineError) throw e;

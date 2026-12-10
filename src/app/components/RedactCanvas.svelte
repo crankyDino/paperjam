@@ -4,8 +4,9 @@
   // in the render and can't be removed.
   import type { Rect, RenderedPage } from "../../contracts.ts";
   import { applyRedactions, renderPage } from "../actions.svelte.ts";
-  import { activeDoc, boxCount, boxes, previews } from "../state/docs.svelte.ts";
-  import { job } from "../state/pipeline.svelte.ts";
+  import { activeDoc, boxCount, boxes, cropCount, crops, previews } from "../state/docs.svelte.ts";
+  import { app } from "../state/mode.svelte.ts";
+  import { job, pipeline } from "../state/pipeline.svelte.ts";
   import { input, label, panelHeader } from "../ui.ts";
 
   let { touchDraw }: { touchDraw: boolean } = $props();
@@ -17,12 +18,32 @@
   const burned = $derived(doc ? (previews[doc.id]?.burned ?? {}) : {});
   const pending = $derived(doc ? boxCount(doc.id) - (previews[doc.id]?.applied ?? 0) : 0);
 
+  /** In Image mode, with Crop selected, drag draws the one crop box of a page. */
+  type Tool = "redact" | "crop";
+  const tool = $derived<Tool>(app.mode === "image" && pipeline.ops.includes("crop") ? "crop" : "redact");
+  const cropped = $derived(doc ? cropCount(doc.id) : 0);
+
+  function clearCrops() {
+    if (doc) delete crops[doc.id];
+  }
+
   let jump = $state("");
   let container = $state<HTMLDivElement>();
 
   function goTo() {
     const n = parseInt(jump, 10);
     container?.querySelector(`[data-page-num="${n}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function pageCrop(page: number): Rect | undefined {
+    return doc ? crops[doc.id]?.[page] : undefined;
+  }
+
+  function setPageCrop(page: number, r: Rect | undefined): void {
+    if (!doc) return;
+    crops[doc.id] ??= {};
+    if (r) crops[doc.id]![page] = r;
+    else delete crops[doc.id]![page];
   }
 
   function pageBoxes(page: number): Rect[] {
@@ -32,7 +53,7 @@
   }
 
   /** Attach rendering + drawing to one page's canvases. */
-  function pageView(stack: HTMLDivElement, args: { id: string; page: number }) {
+  function pageView(stack: HTMLDivElement, args: { id: string; page: number; tool: Tool }) {
     const canvas = stack.querySelector("canvas.page") as HTMLCanvasElement;
     const overlay = stack.querySelector("canvas.overlay") as HTMLCanvasElement;
     const octx = overlay.getContext("2d")!;
@@ -52,8 +73,26 @@
       octx.strokeRect(x, y, w, h);
     }
 
+    function drawCrop(r: Rect) {
+      const [x, y, w, h] = toPixels(r);
+      // Dim everything outside the box: that is what gets cut.
+      octx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      octx.beginPath();
+      octx.rect(0, 0, overlay.width, overlay.height);
+      octx.rect(x, y, w, h);
+      octx.fill("evenodd");
+      octx.strokeStyle = "rgba(37, 99, 235, 0.95)";
+      octx.lineWidth = 2;
+      octx.strokeRect(x, y, w, h);
+    }
+
     function redraw() {
       octx.clearRect(0, 0, overlay.width, overlay.height);
+      if (current.tool === "crop") {
+        const r = drag ?? pageCrop(current.page);
+        if (r) drawCrop(r);
+        return;
+      }
       const list = pageBoxes(current.page);
       const done = burned[current.page] ?? 0;
       list.forEach((r, i) => i >= done && drawRect(r));
@@ -93,6 +132,19 @@
     overlay.addEventListener("pointerdown", (e) => {
       if (ignore(e)) return;
       const [x, y] = toPage(e);
+      if (current.tool === "crop") {
+        const c = pageCrop(current.page);
+        // Clicking inside the box removes it; dragging elsewhere draws a new one.
+        if (c && x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]) {
+          setPageCrop(current.page, undefined);
+          redraw();
+          return;
+        }
+        start = [x, y];
+        overlay.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
       const list = pageBoxes(current.page);
       const done = burned[current.page] ?? 0;
       const hit = list.findIndex((r, i) => i >= done && x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]);
@@ -116,7 +168,10 @@
       start = null;
       drag = null;
       // Ignore accidental clicks: at least ~2pt in each direction.
-      if (r[2] - r[0] > 2 && r[3] - r[1] > 2) pageBoxes(current.page).push(r);
+      if (r[2] - r[0] > 2 && r[3] - r[1] > 2) {
+        if (current.tool === "crop") setPageCrop(current.page, r);
+        else pageBoxes(current.page).push(r);
+      }
       redraw();
     });
     overlay.addEventListener("pointercancel", () => {
@@ -126,7 +181,7 @@
     });
 
     return {
-      update(next: { id: string; page: number }) {
+      update(next: { id: string; page: number; tool: Tool }) {
         const changed = next.id !== current.id;
         current = next;
         if (changed) {
@@ -149,21 +204,31 @@
       <span class="sr-only">Go to page</span>
       <input class={[input, "w-36 py-1"]} type="number" min="1" max={doc.pages} placeholder="Go to page" bind:value={jump} onkeydown={(e) => e.key === "Enter" && goTo()} />
     </label>
-    <button id="redactBtn" type="button" class="shrink-0 rounded-lg bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-40" disabled={job.running || pending <= 0} onclick={applyRedactions}>
-      Apply redactions{pending > 0 ? ` (${pending})` : ""}
-    </button>
+    {#if tool === "crop"}
+      <button id="clearCropBtn" type="button" class="shrink-0 rounded-lg border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-800 dark:hover:bg-zinc-800/60" disabled={job.running || cropped === 0} onclick={clearCrops}>
+        Clear crop
+      </button>
+    {:else}
+      <button id="redactBtn" type="button" class="shrink-0 rounded-lg bg-red-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-40" disabled={job.running || pending <= 0} onclick={applyRedactions}>
+        Apply redactions{pending > 0 ? ` (${pending})` : ""}
+      </button>
+    {/if}
   </div>
 
   <div id="canvasPanel" bind:this={container} class="min-h-0 flex-1 overflow-auto bg-zinc-50 p-6 dark:bg-zinc-950/60">
-    <p class="mb-4 text-center text-xs text-zinc-500">Drag over anything to remove it. Click a box to delete it before applying.</p>
+    <p class="mb-4 text-center text-xs text-zinc-500">
+      {tool === "crop"
+        ? "Drag to choose what to keep. Drag again to replace the box, or click inside it to remove it."
+        : "Drag over anything to remove it. Click a box to delete it before applying."}
+    </p>
     <div class="flex flex-col items-center gap-6">
       {#each Array.from({ length: doc.pages }, (_, i) => i) as page (page)}
         <div class="w-full max-w-3xl scroll-mt-4" data-page-num={page + 1}>
           <div class="mb-1.5 font-mono text-[11px] tracking-wider text-zinc-500 uppercase">Page {page + 1} / {doc.pages}</div>
-          <div class="relative overflow-hidden rounded-md bg-white shadow-lg ring-1 ring-black/5 dark:ring-white/10" use:pageView={{ id: shownId, page }}>
+          <div class="relative overflow-hidden rounded-md bg-white shadow-lg ring-1 ring-black/5 dark:ring-white/10" use:pageView={{ id: shownId, page, tool }}>
             <!-- Letter-size placeholder until rendered, so the layout barely moves as pages load. -->
             <canvas class="page block h-auto min-h-8 w-full" width="612" height="792"></canvas>
-            <canvas class="overlay absolute inset-0 h-full w-full cursor-crosshair" aria-label={`Page ${page + 1}: drag to draw a redaction box`}></canvas>
+            <canvas class="overlay absolute inset-0 h-full w-full cursor-crosshair" aria-label={tool === "crop" ? `Page ${page + 1}: drag to draw the crop box` : `Page ${page + 1}: drag to draw a redaction box`}></canvas>
           </div>
         </div>
       {/each}
@@ -171,5 +236,5 @@
   </div>
 {:else}
   <div class={panelHeader}><h2 class={label}>Output</h2></div>
-  <p class="p-6 text-sm text-zinc-500">Select a file to redact.</p>
+  <p class="p-6 text-sm text-zinc-500">Select a file to {tool === "crop" ? "crop" : "redact"}.</p>
 {/if}

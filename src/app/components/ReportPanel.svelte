@@ -3,7 +3,7 @@
   // alone. Failed checks block the download until the user confirms.
   import { CATALOGUE } from "../../errors.ts";
   import { download } from "../actions.svelte.ts";
-  import { job, OP_LABELS } from "../state/pipeline.svelte.ts";
+  import { job, opLabel } from "../state/pipeline.svelte.ts";
 
   const r = $derived(job.result);
 
@@ -23,7 +23,7 @@
       {r.ok ? "All checks passed" : "Some checks failed — the file was not downloaded"}
     </p>
     {#each r.reports as step, si (si)}
-      <h3 class="mt-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">{OP_LABELS[step.op]}</h3>
+      <h3 class="mt-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">{opLabel(step.op)}</h3>
       <ul class="mt-1 flex flex-col gap-1" data-testid="checks">
         {#each step.report.checks as c (c.id)}
           <li class="flex gap-2 text-sm" data-check={c.id} data-pass={c.pass}>

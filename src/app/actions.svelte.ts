@@ -1,17 +1,18 @@
 // Everything the UI does to the engine. Components call these; they never
 // talk to the engine directly. Every failure goes through `report()`.
 
-import type { AppError, DocId, EncryptOptions, ErrorAction, OpName, RenderedPage } from "../contracts.ts";
+import type { AppError, CropOptions, DocId, EncryptOptions, ErrorAction, ExportedImage, OpName, RenderedPage } from "../contracts.ts";
 import { appError, toAppError } from "../errors.ts";
 import { runPipeline, type PipelineStep } from "../pipeline.ts";
 import { zip } from "../zip.ts";
 import { kb } from "../units.ts";
 import { engine, onEngineCrash } from "./engine.ts";
 import {
-  activeDoc, addGridPages, boxCount, boxes, docs, files, grid, previews, removeGridPages, ui, type DocEntry,
+  activeDoc, addGridPages, boxCount, boxes, crops, docs, files, grid, modeDocs, previews, removeGridPages, ui, type DocEntry,
 } from "./state/docs.svelte.ts";
 import { logger } from "./state/logs.svelte.ts";
-import { job, pipeline, plan, settings } from "./state/pipeline.svelte.ts";
+import { app, type Mode } from "./state/mode.svelte.ts";
+import { job, pipeline, plan, setMode, settings, type JobResult } from "./state/pipeline.svelte.ts";
 import { showError, showInfo, showSuccess } from "./state/toasts.svelte.ts";
 
 // ---------------------------------------------------------------------------
@@ -111,7 +112,7 @@ async function reopenAll(): Promise<void> {
   for (const d of lost) {
     const file = files.get(d.id);
     removeDoc(d.id, false);
-    if (file) await openFile(file);
+    if (file) await openFile(file, d.mode);
   }
 }
 
@@ -123,10 +124,14 @@ export async function openFiles(list: FileList | File[]): Promise<void> {
   for (const f of Array.from(list)) await openFile(f);
 }
 
-async function openFile(file: File): Promise<void> {
+async function openFile(file: File, mode: Mode = app.mode): Promise<void> {
   try {
-    const info = await engine.load(new Uint8Array(await file.arrayBuffer()));
-    const entry: DocEntry = { id: info.id, name: file.name, pages: info.pages, hasLayers: info.hasLayers, status: "ready" };
+    // Each mode takes only its own kind of file; the engine says which it got.
+    const info = await engine.load(new Uint8Array(await file.arrayBuffer()), {
+      accept: mode,
+      layout: mode === "image" ? { keepMetadata: settings.imageOpen.keepMetadata } : undefined,
+    });
+    const entry: DocEntry = { id: info.id, name: file.name, pages: info.pages, hasLayers: info.hasLayers, status: "ready", mode };
     files.set(info.id, file);
     if (info.needsPassword) {
       entry.status = "locked";
@@ -136,14 +141,14 @@ async function openFile(file: File): Promise<void> {
     }
     addDoc(entry);
   } catch (e) {
-    report(e, undefined, () => void openFile(file));
+    report(e, undefined, () => void openFile(file, mode));
   }
 }
 
 function addDoc(entry: DocEntry): void {
   docs.push(entry);
   addGridPages(entry);
-  ui.activeId ??= entry.id;
+  if (entry.mode === app.mode && !activeDoc()) ui.activeId = entry.id;
   if (entry.hasLayers) {
     showInfo("This PDF has layers", 'Hidden layers can hold content you can\'t see here. Use "Flatten to images" to be safe.');
   }
@@ -186,6 +191,7 @@ export function removeDoc(id: DocId, release = true): void {
   docs.splice(i, 1);
   removeGridPages(id);
   delete boxes[id];
+  delete crops[id];
   const p = previews[id];
   delete previews[id];
   files.delete(id);
@@ -193,7 +199,7 @@ export function removeDoc(id: DocId, release = true): void {
     void engine.release(id).catch(() => {});
     if (p) void engine.release(p.id).catch(() => {});
   }
-  if (ui.activeId === id) ui.activeId = docs[0]?.id ?? null;
+  if (ui.activeId === id) ui.activeId = modeDocs()[0]?.id ?? null;
 }
 
 /** Render a page for display. Failures are reported once per document, not
@@ -250,6 +256,17 @@ export interface Secrets {
   ownerPassword?: string;
 }
 
+/** Switch between PDF and Image mode. A finished job belongs to the mode it
+ *  ran in, so its outputs are released first. */
+export function switchMode(next: Mode): void {
+  if (next === app.mode) return;
+  if (job.running) return;
+  if (job.result) for (const id of job.result.outputs) void engine.release(id).catch(() => {});
+  job.result = null;
+  Object.assign(output, { sha256: "", name: "", size: 0 });
+  setMode(next);
+}
+
 const SUFFIX: Record<OpName, string> = {
   decrypt: "unlocked", merge: "merged", split: "split", redact: "redacted",
   rasterise: "flattened", compress: "compressed", encrypt: "encrypted", crop: "cropped", scrub: "scrubbed",
@@ -262,23 +279,41 @@ function stepsFor(inputs: DocId[], secrets: Secrets, decryptPassword: string): P
       case "redact":
         return {
           op,
-          options: {
-            boxes: $state.snapshot(boxes[active!.id] ?? {}),
-            mode: settings.redact.mode,
-            flatten: { dpi: settings.redact.flattenDpi, jpegQuality: 0.85 },
-          },
+          options:
+            app.mode === "image"
+              ? // An image page is 1 pt per pixel, so 72 dpi keeps every pixel.
+                { boxes: $state.snapshot(boxes[active!.id] ?? {}), mode: settings.imageRedact.mode, flatten: { dpi: 72, format: "png" } }
+              : {
+                  boxes: $state.snapshot(boxes[active!.id] ?? {}),
+                  mode: settings.redact.mode,
+                  flatten: { dpi: settings.redact.flattenDpi, jpegQuality: 0.85 },
+                },
         };
+      case "crop":
+        return { op, options: { boxes: $state.snapshot(crops[active!.id] ?? {}), mode: settings.crop.mode } satisfies CropOptions };
+      case "scrub":
+        return { op, options: {} };
       case "merge":
         return {
           op,
-          options: { pages: grid.filter((g) => inputs.includes(g.docId)).map((g) => ({ input: inputs.indexOf(g.docId), page: g.page, rotate: g.rotate })) },
+          options: {
+            pages: grid.filter((g) => inputs.includes(g.docId)).map((g) => ({ input: inputs.indexOf(g.docId), page: g.page, rotate: g.rotate })),
+            layout: app.mode === "image" ? { ...settings.imageMerge } : undefined,
+          },
         };
       case "split":
         return { op, options: $state.snapshot(settings.split) };
       case "rasterise":
         return { op, options: $state.snapshot(settings.rasterise) };
       case "compress":
-        return { op, options: $state.snapshot(settings.compress) };
+        return {
+          op,
+          options:
+            app.mode === "image"
+              ? // No limit is a limit too big to bite, so every image is still re-encoded.
+                { preset: "lossless", jpegQuality: settings.imageCompress.quality, maxImageSide: settings.imageCompress.maxSide || 100_000 }
+              : $state.snapshot(settings.compress),
+        };
       case "encrypt":
         return {
           op,
@@ -298,11 +333,16 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
   if (job.running) return;
   const p = plan();
   if (!p.ok) return void showError(appError(p.code));
-  const ready = docs.filter((d) => d.status === "ready");
+  const ready = modeDocs().filter((d) => d.status === "ready");
   const merging = pipeline.ops.includes("merge");
-  const inputs = merging ? ready.map((d) => d.id) : ready.filter((d) => d.id === ui.activeId).map((d) => d.id);
+  // Boxes belong to one file, so box-based ops run on the selected file.
+  // Otherwise Image mode works through every open image.
+  const batch = app.mode === "image" && !pipeline.ops.includes("crop") && !pipeline.ops.includes("redact");
+  const inputs = merging || batch ? ready.map((d) => d.id) : ready.filter((d) => d.id === ui.activeId).map((d) => d.id);
   if (inputs.length === 0) return void showError(appError("E_NO_SELECTION"));
   const first = docs.find((d) => d.id === inputs[0])!;
+  const stems = (merging ? [first] : inputs.map((id) => docs.find((d) => d.id === id)!)).map((d) => d.name.replace(/\.[a-z0-9]+$/i, ""));
+  const mode = app.mode;
 
   if (job.result) for (const id of job.result.outputs) void engine.release(id).catch(() => {});
   Object.assign(job, { running: true, progress: 0, op: p.steps[0]!.op, result: null, overridden: false });
@@ -311,8 +351,20 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
       onProgress: (x) => (job.progress = x),
       onStep: (s) => (job.op = s.op),
     });
-    const stem = first.name.replace(/\.pdf$/i, "") + "-" + p.steps.map((s) => SUFFIX[s.op]).join("-");
-    job.result = { outputs: r.outputs, reports: r.reports.map(({ op, report: rep }) => ({ op, report: rep })), ok: r.ok, stem };
+    const suffix = p.steps.map((s) => SUFFIX[s.op]).join("-");
+    const stem = first.name.replace(/\.[a-z0-9]+$/i, "") + "-" + suffix;
+    // Image mode hands back image files unless the images were merged into a PDF.
+    const kind = mode === "image" && !merging ? "images" : "pdf";
+    job.result = {
+      kind,
+      images: kind === "images" ? { ...settings.imageExport } : undefined,
+      stems,
+      suffix,
+      outputs: r.outputs,
+      reports: r.reports.map(({ op, report: rep }) => ({ op, report: rep })),
+      ok: r.ok,
+      stem,
+    };
     for (const s of r.reports) for (const w of s.report.warnings) showError(appError(w.code, { op: s.op }));
     if (!r.ok) {
       showError(appError("E_VERIFY_FAILED"));
@@ -365,23 +417,58 @@ function save(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Download the job's output: one PDF, or a zip when there are several. */
+const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" } as const;
+
+/** The job's image files, named after the files they came from. Names that
+ *  would repeat get a number, so a zip never holds two files of one name. */
+async function imageFiles(r: JobResult): Promise<{ name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[]> {
+  const files: { name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[] = [];
+  const used = new Set<string>();
+  for (let i = 0; i < r.outputs.length; i++) {
+    const imgs = await engine.exportImages(r.outputs[i]!, { format: r.images!.format, quality: r.images!.quality });
+    for (const img of imgs) {
+      const base = `${r.stems[i] ?? "image"}-${r.suffix}${imgs.length > 1 ? `-p${img.page + 1}` : ""}`;
+      let name = `${base}.${img.ext}`;
+      for (let n = 2; used.has(name); n++) name = `${base}-${n}.${img.ext}`;
+      used.add(name);
+      files.push({ name, bytes: img.bytes, ext: img.ext });
+    }
+  }
+  return files;
+}
+
+/** Download the job's output: one file, or a zip when there are several. */
 export async function download(): Promise<void> {
   const r = job.result;
   if (!r) return;
   try {
-    const parts = await Promise.all(r.outputs.map((id) => engine.read(id)));
     let bytes: Uint8Array;
     let name: string;
-    if (parts.length === 1) {
-      bytes = parts[0]!;
-      name = `${r.stem}.pdf`;
+    let type: string;
+    if (r.kind === "images") {
+      const made = await imageFiles(r);
+      if (made.length === 1) {
+        ({ bytes, name } = made[0]!);
+        type = MIME[made[0]!.ext];
+      } else {
+        bytes = zip(made.map((f) => ({ name: f.name, bytes: f.bytes })));
+        name = `${r.stem}.zip`;
+        type = "application/zip";
+      }
     } else {
-      bytes = zip(parts.map((b, i) => ({ name: partName(r.stem, i, parts.length), bytes: b })));
-      name = `${r.stem}.zip`;
+      const parts = await Promise.all(r.outputs.map((id) => engine.read(id)));
+      if (parts.length === 1) {
+        bytes = parts[0]!;
+        name = `${r.stem}.pdf`;
+        type = "application/pdf";
+      } else {
+        bytes = zip(parts.map((b, i) => ({ name: partName(r.stem, i, parts.length), bytes: b })));
+        name = `${r.stem}.zip`;
+        type = "application/zip";
+      }
     }
     Object.assign(output, { sha256: await sha256(bytes), name, size: bytes.length });
-    save(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: parts.length === 1 ? "application/pdf" : "application/zip" }), name);
+    save(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), name);
     logger.event({ evt: "download", size_kb: kb(bytes.length) });
     showSuccess(r.ok ? "Done: output verified and downloaded" : "Downloaded despite failed checks");
   } catch (e) {
@@ -389,13 +476,24 @@ export async function download(): Promise<void> {
   }
 }
 
-/** Load the job's outputs as new documents, to keep working on them. */
+/** Load the job's outputs as new documents, to keep working on them.
+ *  Image files stay in Image mode. A PDF made from images moves to PDF mode. */
 export async function continueWithOutput(): Promise<void> {
   const r = job.result;
   if (!r) return;
-  for (let i = 0; i < r.outputs.length; i++) {
-    const bytes = await engine.read(r.outputs[i]!);
-    const name = partName(r.stem, i, r.outputs.length);
-    await openFile(new File([bytes as Uint8Array<ArrayBuffer>], name, { type: "application/pdf" }));
+  try {
+    if (r.kind === "images") {
+      for (const f of await imageFiles(r)) await openFile(new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: MIME[f.ext] }), "image");
+      return;
+    }
+    const target: Mode = "pdf";
+    for (let i = 0; i < r.outputs.length; i++) {
+      const bytes = await engine.read(r.outputs[i]!);
+      const name = partName(r.stem, i, r.outputs.length);
+      await openFile(new File([bytes as Uint8Array<ArrayBuffer>], name, { type: "application/pdf" }), target);
+    }
+    if (app.mode !== target) switchMode(target);
+  } catch (e) {
+    report(e, undefined, () => void continueWithOutput());
   }
 }

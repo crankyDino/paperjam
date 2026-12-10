@@ -1,7 +1,16 @@
 <script lang="ts">
   import { openFiles, removeDoc, status } from "../actions.svelte.ts";
-  import { docs, files, ui } from "../state/docs.svelte.ts";
+  import { files, modeDocs, ui } from "../state/docs.svelte.ts";
+  import { app } from "../state/mode.svelte.ts";
+  import { settings } from "../state/pipeline.svelte.ts";
   import { label } from "../ui.ts";
+
+  const isImage = $derived(app.mode === "image");
+  const shown = $derived(modeDocs());
+  const ACCEPT = {
+    pdf: "application/pdf,.pdf",
+    image: "image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,.jpg,.jpeg,.png,.webp,.gif,.bmp,.avif",
+  } as const;
 
   let input: HTMLInputElement;
 
@@ -19,7 +28,7 @@
 
 <section aria-labelledby="files-h" class="flex flex-col gap-3 border-b border-zinc-200 p-5 dark:border-zinc-800">
   <h3 id="files-h" class={label}>Files</h3>
-  <input id="fileInput" bind:this={input} type="file" accept="application/pdf,.pdf" multiple class="sr-only" onchange={onChange} disabled={status.engine !== "ready"} />
+  <input id="fileInput" bind:this={input} type="file" accept={ACCEPT[app.mode]} multiple class="sr-only" onchange={onChange} disabled={status.engine !== "ready"} />
   <label
     for="fileInput"
     class={[
@@ -30,13 +39,20 @@
     <svg viewBox="0 0 24 24" class="size-6 text-zinc-500" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v4h14v-4" />
     </svg>
-    <span class="text-sm text-zinc-600 dark:text-zinc-400">Drop PDFs or <span class="font-medium text-zinc-900 dark:text-white">click to browse</span></span>
-    <span class="text-xs text-zinc-500">Several at once to merge · stays on this device</span>
+    <span class="text-sm text-zinc-600 dark:text-zinc-400">Drop {isImage ? "images" : "PDFs"} or <span class="font-medium text-zinc-900 dark:text-white">click to browse</span></span>
+    <span class="text-xs text-zinc-500">{isImage ? "JPEG, PNG, WebP, GIF, BMP · several at once to merge" : "Several at once to merge"} · stays on this device</span>
   </label>
 
-  {#if docs.length}
+  {#if isImage}
+    <label class="flex items-start gap-2 text-xs text-zinc-500">
+      <input type="checkbox" class="mt-0.5 accent-zinc-900 dark:accent-white" bind:checked={settings.imageOpen.keepMetadata} />
+      <span>Keep EXIF and other metadata when opening. Images are cleaned by default; the <strong>Scrub metadata</strong> step removes it later.</span>
+    </label>
+  {/if}
+
+  {#if shown.length}
     <ul class="flex flex-col gap-1" aria-label="Open files">
-      {#each docs as d (d.id)}
+      {#each shown as d (d.id)}
         <li
           class={[
             "flex items-center gap-2 rounded-lg border px-3 py-2",

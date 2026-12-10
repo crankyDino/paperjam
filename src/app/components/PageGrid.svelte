@@ -3,33 +3,41 @@
   // Click to jump to a page; reorder by drag or keyboard (Alt + arrow keys),
   // rotate (R), delete (Delete). Thumbnails render lazily as they scroll in.
   import { renderPage } from "../actions.svelte.ts";
-  import { docs, grid, ui, type GridPage } from "../state/docs.svelte.ts";
+  import { docs, grid, modeDocs, ui, type GridPage } from "../state/docs.svelte.ts";
+  import { app } from "../state/mode.svelte.ts";
   import { label as sectionLabel, panelHeader } from "../ui.ts";
 
   let announce = $state("");
   let dragFrom: number | null = null;
 
+  // The grid holds every open file's pages; each mode shows and reorders only its own.
+  const shown = $derived(grid.filter((g) => docs.find((d) => d.id === g.docId)?.mode === app.mode));
+
   const nameOf = (id: string) => docs.find((d) => d.id === id)?.name ?? "";
-  const label = (g: GridPage, i: number) => `${nameOf(g.docId)} page ${g.page + 1}, position ${i + 1} of ${grid.length}${g.rotate ? `, rotated ${g.rotate}°` : ""}`;
+  const label = (g: GridPage, i: number) => `${nameOf(g.docId)} page ${g.page + 1}, position ${i + 1} of ${shown.length}${g.rotate ? `, rotated ${g.rotate}°` : ""}`;
+
+  /** Positions in `shown` are mapped onto the full grid by key. */
+  const at = (i: number) => grid.findIndex((g) => g.key === shown[i]?.key);
 
   function move(from: number, to: number) {
-    if (to < 0 || to >= grid.length || from === to) return;
-    const [item] = grid.splice(from, 1);
-    grid.splice(to, 0, item!);
-    announce = `Moved to position ${to + 1} of ${grid.length}`;
-    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-tile="${item!.key}"]`)?.focus());
+    if (to < 0 || to >= shown.length || from === to) return;
+    const key = shown[from]!.key;
+    const [item] = grid.splice(at(from), 1);
+    grid.splice(to > from ? at(to) + 1 : at(to), 0, item!);
+    announce = `Moved to position ${to + 1} of ${shown.length}`;
+    queueMicrotask(() => document.querySelector<HTMLElement>(`[data-tile="${key}"]`)?.focus());
   }
 
   function rotate(i: number) {
-    const g = grid[i]!;
+    const g = shown[i]!;
     g.rotate = ((g.rotate + 90) % 360) as GridPage["rotate"];
     announce = `Rotated to ${g.rotate}°`;
   }
 
   function remove(i: number) {
-    grid.splice(i, 1);
-    announce = `Page removed. ${grid.length} left.`;
-    queueMicrotask(() => document.querySelectorAll<HTMLElement>("[data-tile]")[Math.min(i, grid.length - 1)]?.focus());
+    grid.splice(at(i), 1);
+    announce = `Page removed. ${shown.length} left.`;
+    queueMicrotask(() => document.querySelectorAll<HTMLElement>("[data-tile]")[Math.min(i, shown.length - 1)]?.focus());
   }
 
   /** Show this page in the document view (switching file if needed). */
@@ -46,7 +54,7 @@
     else if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown")) move(i, i + 1);
     else if (e.key === "r" || e.key === "R") rotate(i);
     else if (e.key === "Delete" || e.key === "Backspace") remove(i);
-    else if (e.key === "Enter" || e.key === " ") jumpTo(grid[i]!);
+    else if (e.key === "Enter" || e.key === " ") jumpTo(shown[i]!);
     else return;
     e.preventDefault();
   }
@@ -69,13 +77,13 @@
 
 <div class={panelHeader}>
   <h2 class={sectionLabel}>Pages</h2>
-  <span class="ml-auto font-mono text-xs text-zinc-500">{grid.length}</span>
+  <span class="ml-auto font-mono text-xs text-zinc-500">{shown.length}</span>
 </div>
 <p class="sr-only" aria-live="polite">{announce}</p>
 
 <div class="min-h-0 flex-1 overflow-y-auto p-3">
   <ol class="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3 md:grid-cols-1" aria-label="Pages in merge order">
-    {#each grid as g, i (g.key)}
+    {#each shown as g, i (g.key)}
       <li
         class={[
           "group flex flex-col gap-1.5 rounded-lg border p-2 focus-within:border-accent-500",
@@ -103,7 +111,7 @@
           <canvas use:thumb={{ docId: g.docId, page: g.page }} class="max-h-full max-w-full shadow ring-1 ring-black/5 transition-transform" style:transform={`rotate(${g.rotate}deg)`}></canvas>
         </div>
         <div class="flex items-center gap-1 text-xs text-zinc-500">
-          <span class="min-w-0 flex-1 truncate font-mono" title={nameOf(g.docId)}>{i + 1}{docs.length > 1 ? ` · ${nameOf(g.docId)}` : ""} · p{g.page + 1}</span>
+          <span class="min-w-0 flex-1 truncate font-mono" title={nameOf(g.docId)}>{i + 1}{modeDocs().length > 1 ? ` · ${nameOf(g.docId)}` : ""} · p{g.page + 1}</span>
           <button type="button" class="rounded px-1 opacity-60 group-hover:opacity-100 hover:bg-zinc-200 dark:hover:bg-zinc-800" aria-label={`Rotate ${label(g, i)}`} onclick={() => rotate(i)}>⟳</button>
           <button type="button" class="rounded px-1 opacity-60 group-hover:opacity-100 hover:bg-zinc-200 dark:hover:bg-zinc-800" aria-label={`Remove ${label(g, i)}`} onclick={() => remove(i)}>✕</button>
         </div>
