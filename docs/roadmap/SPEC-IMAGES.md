@@ -16,6 +16,7 @@ In:
 - Compress images, and a tighter PDF image pass
 - Metadata scrubber (EXIF, GPS, XMP)
 - Standalone steganography tool (stretch goal, §8)
+- A PDF | Image mode toggle in the Controls panel (§6)
 
 Out:
 - Any network call. Image codecs are inlined, never fetched.
@@ -68,7 +69,7 @@ Behaviour:
 - JPEG: embed the original bytes unchanged (`new mupdf.Image(bytes)` + `addImage`), no re-encode. Apply the EXIF orientation by rotating the page content (`cm` matrix), not by re-encoding.
 - PNG: embed as-is (alpha → SMask). WebP, GIF (first frame), BMP, AVIF where the browser decodes: decode via `createImageBitmap`, re-encode as PNG.
 - Page size for "fit" = pixel size at 72 dpi unless the file declares a density.
-- Reordering uses the existing PageGrid after merge.
+- Reordering uses the existing PageGrid after merge. This is the **Merge to PDF** op in Image mode (§6).
 - Limits: reject over `MAX_IMAGE_PIXELS` (default 100 MP) with `E_IMAGE_TOO_LARGE` before decoding.
 
 Checks:
@@ -131,13 +132,44 @@ New op `scrub`, runs on any doc, ranked just before `encrypt`.
 ### 5.6 Image export
 `exportImages` reads pages as PNG/JPEG/WebP. Options: `format`, `quality`, `dpi`. Never keeps metadata.
 
-## 6. UI changes
+## 6. UI: PDF mode and Image mode
 
-- `FileTray` and the drop zone accept image types alongside PDF. Mixed drops are allowed. All images in a drop can become one merged PDF, or separate docs (choice in the job form).
-- `JobForm`: new cards for Crop and Scrub. Images-to-PDF options appear when image files are loaded.
-- `RedactCanvas`: crop tool, shared box handling.
-- `ReportPanel`: shows the new checks. Plain wording for crop `hide` mode.
-- Copy: the project description and README change from "PDF toolkit" to "PDF and image toolkit".
+Same layout and visual language as today. The Controls panel header gets a two-button segmented toggle directly under "Controls / Reset all": **PDF | Image**. Reuse `Segmented.svelte` (real radio inputs, keyboard and screen-reader friendly), the same control the job form already uses.
+
+```
+CONTROLS                    Reset all
+[  PDF  |  Image  ]
+FILES        (accepts the active mode's file types)
+OPERATIONS   (the active mode's ops)
+...settings, report, download
+```
+
+### 6.1 What each mode shows
+
+| | PDF mode | Image mode |
+|---|---|---|
+| Accepts | PDF | JPEG, PNG, WebP, GIF, BMP (AVIF where supported) |
+| Ops | Redact, Merge, Split, Compress, Encrypt, Decrypt, Rasterise (as today) | Redact, Crop, Merge to PDF, Compress, Scrub metadata, Export as image(s), Stego (stretch) |
+| Output | PDF | PDF (Merge to PDF) or image files (everything else) |
+
+- **All image work lives under Image mode, including merging images into a PDF.** PDF mode never lists an image op, and Image mode never lists a PDF-only one (Split, Encrypt, Decrypt, Rasterise).
+- Crop on PDF pages stays out of PDF mode for now. If wanted later it is added there as its own PDF op. §4 describes the engine op, which both modes share.
+- The empty state, drop zone text, "Open PDF" button and dialog copy follow the mode ("No image yet.", "Open images").
+- Dropping the wrong type for the active mode shows `E_UNSUPPORTED_FORMAT` with a hint to switch mode. It never auto-switches.
+
+### 6.2 State
+- `mode: "pdf" | "image"` in `state/pipeline.svelte.ts`. Persisted for the session only, not in storage, so nothing is left behind on shared machines.
+- `pipeline.ops` and `settings` are per mode. Switching keeps each mode's selection, so going back doesn't lose work. "Reset all" resets only the active mode.
+- Open docs are tagged with their mode. Switching shows only that mode's files. Docs in the other mode stay loaded in the engine until closed.
+- A job can't mix modes. Image mode's "Merge to PDF" outputs a PDF. A "Keep working on the output" action moves that PDF to PDF mode (switches the toggle and tags the doc).
+
+### 6.3 Components touched
+- `App.svelte`: toggle in the Controls header, mode-aware empty state and file input `accept`.
+- `FileTray.svelte`: `accept` and copy per mode, filtered doc list.
+- `JobForm.svelte`: `ALL_OPS` and `HINTS` become per-mode lists. Image mode adds Crop, Merge to PDF, Scrub, Export cards (Merge to PDF carries the §3 options).
+- `RedactCanvas.svelte`: crop tool, shared box handling.
+- `ReportPanel.svelte`: new checks, plain wording for crop `hide` mode.
+- Copy: project description and README change from "PDF toolkit" to "PDF and image toolkit".
 
 ## 7. Errors
 
@@ -209,7 +241,8 @@ Each step is a separate PR with green CI, as in SPEC §10.
 
 ## 13. Open questions
 
-- Should "Images to PDF" be an op in the pipeline or stay a loader? The loader keeps the pipeline PDF-only, but an op would let users configure it in the job form after loading.
+- Image mode makes "Merge to PDF" a user-facing op (§6). Internally, does it stay a loader that every image passes through, with the op only choosing options and merging, or does conversion happen only when the op runs? The first keeps one code path for all image ops.
+- Should crop also appear in PDF mode?
 - Size budget for the single file if WASM codecs are added.
 - Does MuPDF.js honour EXIF orientation when embedding JPEG, or must we rotate with `cm`?
 - HEIC: worth a WASM decoder, given licence and size?
