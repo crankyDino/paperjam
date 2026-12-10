@@ -45,6 +45,7 @@ Consequences:
 - `Engine.load` keeps taking PDF bytes. A new `images.ts` loader (`src/engine/images.ts`) turns image bytes into a PDF before `load`. Input type is detected from magic bytes, never the file extension.
 - Merge, split, redact, crop, compress, rasterise and encrypt then work on image-sourced docs for free.
 - **Decision: the loader is the only conversion path.** Every image dropped in Image mode is converted at load time, so all Image mode ops see a PDF-backed doc. The "Merge to PDF" op does not convert. It merges the already-converted docs and applies its page-size, margin and fit options (re-laying out pages from the retained source image). Loader defaults are `fit` page size and no metadata.
+- **Decision: keep the original image bytes** in the engine next to the converted PDF, so Merge to PDF can re-lay out pages (A4, Letter, margins, fit) without a second encode. They are released with the doc. **Flagged for future review** (§13): memory cost on large batches, and whether original bytes can leak past a redact or crop (they must not reach any output).
 - "Image out" is a new export step (§5.6) that renders pages to PNG, JPEG or WebP. For a single-page doc it downloads one file. For many pages it downloads a zip (`zip.ts` exists).
 - Cost: lossless round trips (image → PDF → same image) are not guaranteed except for JPEG and PNG pass-through (§3).
 
@@ -242,6 +243,7 @@ Each step is a separate PR with green CI, as in SPEC §10.
 
 ## 13. Open questions
 
+- **Review: retained original images (§2).** Measure memory on large batches and set a cap. Prove originals never reach an output after redact, crop or scrub (add a canary test). Revisit dropping the retention and the Merge to PDF layout options if either is a problem.
 - Size budget for the single file if WASM codecs are added.
 - Does MuPDF.js honour EXIF orientation when embedding JPEG, or must we rotate with `cm`?
 - HEIC: worth a WASM decoder, given licence and size?
