@@ -29,6 +29,10 @@ export const CATALOGUE: Record<ErrorCode, CatalogueEntry> = {
   E_NO_SELECTION: { severity: "warn", title: "Nothing selected", hint: "Select pages or draw a box first", actions: [] },
   E_BAD_OPTIONS: { severity: "warn", title: "Those settings don't work", hint: "Check the highlighted settings and try again", actions: [] },
   E_DOWNSAMPLE_UNSUPPORTED: { severity: "info", title: "Image compression limited", hint: "Lossless compression was applied instead", actions: [] },
+  E_UNSUPPORTED_FORMAT: { severity: "error", title: "That file type isn't supported here", hint: "PDFs open in PDF mode. Images (JPEG, PNG, WebP, GIF, BMP) open in Image mode", actions: [] },
+  E_IMAGE_DECODE: { severity: "error", title: "This image can't be read", hint: "The file may be damaged. Try re-saving it from the original app", actions: ["open-logs"] },
+  E_IMAGE_TOO_LARGE: { severity: "error", title: "Image too large for this browser", hint: "Reduce its size first, or use a desktop browser", actions: [] },
+  E_CROP_HIDES_ONLY: { severity: "info", title: "Cropped area is hidden, not removed", hint: 'Use "Remove cropped area" to delete it from the file', actions: [] },
   E_UNEXPECTED: { severity: "error", title: "Something went wrong", hint: "Retry. If it repeats, download the logs and open an issue", actions: ["retry", "open-logs"] },
 };
 

@@ -52,9 +52,9 @@ export function createRouter(targets: Targets): Engine {
         return fail(e);
       }
     },
-    async load(bytes) {
+    async load(bytes, options) {
       try {
-        const info = await local.load(bytes);
+        const info = await local.load(bytes, options);
         logger?.event({ evt: "file.loaded", doc: info.id, pages: info.pages, size_kb: kb(info.sizeBytes) });
         return info;
       } catch (e) {
@@ -75,6 +75,7 @@ export function createRouter(targets: Targets): Engine {
     read: (id) => local.read(id).catch((e) => fail(e)),
     info: (id) => local.info(id).catch((e) => fail(e)),
     render: (id, page, scale) => local.render(id, page, scale).catch((e) => fail(e)),
+    exportImages: (id, options) => local.exportImages(id, options).catch((e) => fail(e)),
     release: (id) => local.release(id).catch((e) => fail(e)),
   };
 }

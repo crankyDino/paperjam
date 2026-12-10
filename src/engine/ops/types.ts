@@ -3,6 +3,8 @@ import type { Report } from "../../contracts.ts";
 export interface OpContext {
   /** 0..1 */
   progress(p: number): void;
+  /** The images each input was loaded from, where it was made from one (SPEC-IMAGES §2). */
+  originals?: (Uint8Array | undefined)[];
 }
 
 export interface OpOutput {

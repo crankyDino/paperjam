@@ -7,6 +7,7 @@ import { createLocalEngine } from "../../src/engine/local.ts";
 import { serveEngine } from "../../src/engine/worker.ts";
 import { createEngineClient, type WorkerLike } from "../../src/rpc.ts";
 import { SECRET, boxesFor, fixtures } from "../fixtures.ts";
+import { pngFixture } from "../image-fixtures.ts";
 import { popplerText } from "../oracles.ts";
 import { engineUnderTest } from "./harness.ts";
 
@@ -42,6 +43,19 @@ describe("engine client over MessageChannel", () => {
     expect(popplerText(viaRpc)).toBe(popplerText(await local.read(r2.outputs[0]!)));
     expect(popplerText(viaRpc)).not.toContain(SECRET);
     expect(r.report).toEqual(r2.report);
+    client.dispose();
+  });
+
+  test("image load options and exportImages work across the worker boundary", async () => {
+    const client = createEngineClient(fakeWorker);
+    const png = pngFixture();
+    const doc = await client.load(png.slice(), { accept: "image" });
+    expect(doc.source).toBe("image");
+    await expect(client.load(png.slice(), { accept: "pdf" })).rejects.toMatchObject({ code: "E_UNSUPPORTED_FORMAT" });
+    const [img] = await client.exportImages(doc.id, { format: "png" });
+    expect(img).toMatchObject({ page: 0, ext: "png", width: 40, height: 20 });
+    expect(img!.bytes).toBeInstanceOf(Uint8Array);
+    expect(img!.bytes.length).toBeGreaterThan(50);
     client.dispose();
   });
 

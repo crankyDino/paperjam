@@ -16,6 +16,11 @@ describe("planPipeline", () => {
     expect(order("compress", "split")).toEqual(["split", "compress"]);
   });
 
+  test("crop runs after merge/split and before redact; scrub is last but for encrypt", () => {
+    expect(order("encrypt", "scrub", "compress", "crop", "decrypt")).toEqual(["decrypt", "crop", "compress", "scrub", "encrypt"]);
+    expect(order("scrub", "crop")).toEqual(["crop", "scrub"]);
+  });
+
   test("keeps each step's options", () => {
     const p = planPipeline([{ op: "compress", options: { preset: "small" } }, { op: "decrypt", options: { password: "x" } }]);
     expect(p.ok && p.steps).toEqual([{ op: "decrypt", options: { password: "x" } }, { op: "compress", options: { preset: "small" } }]);
@@ -30,6 +35,9 @@ describe("planPipeline", () => {
     [["merge", "split"], ["merge", "split"]],
     [["split", "redact"], ["redact", "split"]],
     [["merge", "redact"], ["merge", "redact"]],
+    [["crop", "split"], ["crop", "split"]],
+    [["merge", "crop"], ["merge", "crop"]],
+    [["crop", "redact"], ["crop", "redact"]],
   ] as [OpName[], OpName[]][])("rejects %j, naming the conflicting ops", (ops, conflict) => {
     const p = planPipeline(steps(...ops));
     expect(p).toMatchObject({ ok: false, code: "E_BAD_OPTIONS" });

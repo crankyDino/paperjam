@@ -31,6 +31,7 @@ export interface PortLike {
 
 /** Buffers in `value` that can be moved instead of copied. */
 export function transferablesOf(value: unknown): Transferable[] {
+  if (Array.isArray(value)) return value.flatMap((v) => (v && typeof v === "object" && "bytes" in v ? transferablesOf((v as { bytes: unknown }).bytes) : []));
   if (value instanceof Uint8Array || value instanceof Uint8ClampedArray) return [value.buffer as ArrayBuffer];
   if (value && typeof value === "object" && "rgba" in value) return transferablesOf((value as { rgba: unknown }).rgba);
   return [];

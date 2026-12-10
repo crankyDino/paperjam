@@ -3,7 +3,7 @@
 
 export type DocId = string;
 
-export type OpName = "redact" | "compress" | "encrypt" | "decrypt" | "rasterise" | "merge" | "split";
+export type OpName = "redact" | "compress" | "encrypt" | "decrypt" | "rasterise" | "merge" | "split" | "crop" | "scrub";
 
 /** [x0, y0, x1, y1] in page space (points, top-left origin, rotation applied). */
 export type Rect = [number, number, number, number];
@@ -49,6 +49,19 @@ export interface DocInfo {
   /** Has optional-content layers, which may hide content (SPEC §6.1). */
   hasLayers: boolean;
   sizeBytes: number;
+  /** "image" when the document was made from an image on load (SPEC-IMAGES §2). */
+  source: "pdf" | "image";
+}
+
+/** One image of an `exportImages` result. */
+export interface ExportedImage {
+  /** 0-based page index it came from. */
+  page: number;
+  bytes: Uint8Array;
+  /** File extension without the dot. */
+  ext: "png" | "jpg" | "webp";
+  width: number;
+  height: number;
 }
 
 export interface RenderedPage {
@@ -63,15 +76,24 @@ export interface RenderedPage {
   originY: number;
 }
 
+export interface LoadOptions {
+  /** Refuse the other kind of file with E_UNSUPPORTED_FORMAT. Default: take either. */
+  accept?: "pdf" | "image";
+  /** How an image becomes a page (Image mode). Default: page the size of the image, no metadata. */
+  layout?: ImageLayoutOptions;
+}
+
 export interface Engine {
   /** Resolves once the engine is up. */
   ping(): Promise<{ engine_version: string }>;
   /** Take ownership of a PDF's bytes. The buffer may be transferred. */
-  load(bytes: Uint8Array): Promise<DocInfo>;
+  load(bytes: Uint8Array, options?: LoadOptions): Promise<DocInfo>;
   run<O>(req: OpRequest<O>, onProgress?: (p: number) => void): Promise<OpResult>;
   read(id: DocId): Promise<Uint8Array>;
   info(id: DocId): Promise<DocInfo>;
   render(id: DocId, pageIndex: number, scale: number): Promise<RenderedPage>;
+  /** Render pages to image files (SPEC-IMAGES §5.6). No metadata is kept. */
+  exportImages(id: DocId, options: ExportImagesOptions): Promise<ExportedImage[]>;
   /** Free the document's memory. Its ID stops working. */
   release(id: DocId): Promise<void>;
 }
@@ -118,6 +140,9 @@ export interface CompressOptions {
   maxImageDpi?: number;
   /** 0..1 */
   jpegQuality?: number;
+  /** Shrink every image so its longest side is at most this many pixels,
+   *  whatever size it is drawn at (Image mode). */
+  maxImageSide?: number;
 }
 
 /** One page of the merged output, in order. */
@@ -133,6 +158,41 @@ export interface PageRef {
 export interface MergeOptions {
   /** Default: every page of every input, in input order. */
   pages?: PageRef[];
+  /** Lay each page's image out on a new page (Merge to PDF, SPEC-IMAGES §3).
+   *  Without it, or with pageSize "fit", pages are copied as they are. */
+  layout?: ImageLayoutOptions;
+}
+
+export interface ImageLayoutOptions {
+  /** "fit" = the page is the image's size. Default "fit". */
+  pageSize?: "fit" | "a4" | "letter";
+  /** Points around the image on a4/letter. Default 36. */
+  margin?: number;
+  /** "contain" or "cover", for a4/letter. Default "contain". */
+  fit?: "contain" | "cover";
+  /** Keep EXIF and other metadata. Default false. */
+  keepMetadata?: boolean;
+}
+
+export interface CropOptions {
+  /** One box per 0-based page index, page space. Pages without a box are kept whole. */
+  boxes: Record<number, Rect>;
+  /** "true" removes what is outside the box. "hide" only sets the CropBox. Default "true". */
+  mode?: "true" | "hide";
+}
+
+export type ScrubOptions = Record<string, never>;
+
+export interface ExportImagesOptions {
+  format: "png" | "jpeg" | "webp";
+  /** 0..1, jpeg and webp. Default 0.9. */
+  quality?: number;
+  /** 1 page point = `scale` pixels. Default 1 (an image-sourced page is pixel-exact). */
+  scale?: number;
+  /** Longest side in pixels; larger images are scaled down. */
+  maxSide?: number;
+  /** 0-based pages. Default: all. */
+  pages?: number[];
 }
 
 export type SplitOptions =
@@ -158,6 +218,10 @@ export const ERROR_CODES = [
   "E_NO_SELECTION",
   "E_BAD_OPTIONS",
   "E_DOWNSAMPLE_UNSUPPORTED",
+  "E_UNSUPPORTED_FORMAT",
+  "E_IMAGE_DECODE",
+  "E_IMAGE_TOO_LARGE",
+  "E_CROP_HIDES_ONLY",
   "E_UNEXPECTED",
 ] as const;
 

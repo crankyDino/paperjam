@@ -19,4 +19,8 @@ Every failure the app shows has one of these codes. The code appears under **Det
 | `E_NO_SELECTION` | warn | Nothing selected | Select pages or draw a box first | – |
 | `E_BAD_OPTIONS` | warn | Those settings don't work | Check the highlighted settings and try again | – |
 | `E_DOWNSAMPLE_UNSUPPORTED` | info | Image compression limited | Lossless compression was applied instead | – |
+| `E_UNSUPPORTED_FORMAT` | error | That file type isn't supported here | PDFs open in PDF mode. Images (JPEG, PNG, WebP, GIF, BMP) open in Image mode | – |
+| `E_IMAGE_DECODE` | error | This image can't be read | The file may be damaged. Try re-saving it from the original app | open-logs |
+| `E_IMAGE_TOO_LARGE` | error | Image too large for this browser | Reduce its size first, or use a desktop browser | – |
+| `E_CROP_HIDES_ONLY` | info | Cropped area is hidden, not removed | Use "Remove cropped area" to delete it from the file | – |
 | `E_UNEXPECTED` | error | Something went wrong | Retry. If it repeats, download the logs and open an issue | retry, open-logs |

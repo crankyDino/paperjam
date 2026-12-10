@@ -252,7 +252,7 @@ export interface Secrets {
 
 const SUFFIX: Record<OpName, string> = {
   decrypt: "unlocked", merge: "merged", split: "split", redact: "redacted",
-  rasterise: "flattened", compress: "compressed", encrypt: "encrypted",
+  rasterise: "flattened", compress: "compressed", encrypt: "encrypted", crop: "cropped", scrub: "scrubbed",
 };
 
 function stepsFor(inputs: DocId[], secrets: Secrets, decryptPassword: string): PipelineStep[] {

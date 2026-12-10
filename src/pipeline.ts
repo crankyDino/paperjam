@@ -9,15 +9,17 @@ export interface PipelineStep<O = unknown> {
   options: O;
 }
 
-/** decrypt → merge/split → redact → rasterise → compress → encrypt */
+/** decrypt → merge/split → crop → redact → rasterise → compress → scrub → encrypt */
 const RANK: Record<OpName, number> = {
   decrypt: 0,
   merge: 1,
   split: 1,
-  redact: 2,
-  rasterise: 3,
-  compress: 4,
-  encrypt: 5,
+  crop: 2,
+  redact: 3,
+  rasterise: 4,
+  compress: 5,
+  scrub: 6,
+  encrypt: 7,
 };
 
 export type Plan =
@@ -29,6 +31,10 @@ const CONFLICTS: { ops: [OpName, OpName]; reason: string }[] = [
   // Boxes are drawn on one file's pages; after merge or split those page
   // numbers point at different pages.
   { ops: ["redact", "split"], reason: "Redact before splitting, as a separate run, so the boxes stay on the right pages." },
+  // Crop moves the page origin, so the boxes of any later step would be off.
+  { ops: ["crop", "split"], reason: "Crop before splitting, as a separate run, so the boxes stay on the right pages." },
+  { ops: ["merge", "crop"], reason: 'Merge first, then use "Keep working on the output" to crop the merged file.' },
+  { ops: ["crop", "redact"], reason: "Crop first, as a separate run, then draw the redaction boxes on the cropped pages." },
   { ops: ["merge", "redact"], reason: 'Merge first, then use "Keep working on the output" to redact the merged file.' },
 ];
 

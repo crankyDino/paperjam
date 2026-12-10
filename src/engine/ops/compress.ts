@@ -52,7 +52,38 @@ interface DownsampleResult {
   skippedTransparent: number;
 }
 
-function downsampleImages(doc: mupdf.PDFDocument, maxDpi: number, quality: number): DownsampleResult {
+interface DownsampleLimits {
+  /** Pixels per inch of the drawn size. */
+  maxDpi?: number;
+  /** Longest side in pixels, whatever the drawn size. Also re-encodes images that already fit. */
+  maxSide?: number;
+  quality: number;
+}
+
+/** Shrink a soft mask to `nw` x `nh` as a flat 8-bit gray stream. */
+function resampleMask(doc: mupdf.PDFDocument, mask: mupdf.PDFObject, nw: number, nh: number): void {
+  const image = doc.loadImage(mask);
+  const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, nw, nh], false);
+  pix.clear(0);
+  const draw = new mupdf.DrawDevice(mupdf.Matrix.identity, pix);
+  draw.fillImage(image, [nw, 0, 0, nh, 0, 0], 1);
+  draw.close();
+  draw.destroy();
+  image.destroy();
+  // Rows are `nw` bytes wide for 8-bit gray.
+  mask.writeStream(new Uint8Array(pix.getPixels()));
+  pix.destroy();
+  mask.put("Width", nw);
+  mask.put("Height", nh);
+  mask.put("BitsPerComponent", 8);
+  mask.put("ColorSpace", doc.newName("DeviceGray"));
+  mask.delete("Filter");
+  mask.delete("DecodeParms");
+  mask.delete("Decode");
+}
+
+function downsampleImages(doc: mupdf.PDFDocument, limits: DownsampleLimits): DownsampleResult {
+  const { maxDpi, maxSide, quality } = limits;
   const placements = smallestPlacements(doc);
   const result: DownsampleResult = { replaced: 0, skippedTransparent: 0 };
 
@@ -80,15 +111,26 @@ function downsampleImages(doc: mupdf.PDFDocument, maxDpi: number, quality: numbe
     const bpc = ref.get("BitsPerComponent").isNull() ? 8 : ref.get("BitsPerComponent").asNumber();
     if (bpc < 8) continue; // bilevel scans: JPEG would make them worse
     const placed = placements.get(`${w}x${h}`);
-    if (!placed || placed.w <= 0 || placed.h <= 0) continue;
-    const dpi = Math.max(w / (placed.w / 72), h / (placed.h / 72));
-    if (dpi <= maxDpi) continue;
-    if (!ref.get("SMask").isNull() || !ref.get("Mask").isNull()) {
+    let f = 1;
+    if (maxDpi !== undefined && placed && placed.w > 0 && placed.h > 0) {
+      const dpi = Math.max(w / (placed.w / 72), h / (placed.h / 72));
+      if (dpi > maxDpi) f = maxDpi / dpi;
+    }
+    if (maxSide !== undefined) f = Math.min(f, maxSide / Math.max(w, h));
+    // Without a side limit only over-resolution images are touched.
+    if (f >= 1 && maxSide === undefined) continue;
+    if (maxSide === undefined && !placed) continue;
+    f = Math.min(f, 1);
+    if (!ref.get("Mask").isNull()) {
+      result.skippedTransparent++;
+      continue;
+    }
+    const smask = ref.get("SMask");
+    if (!smask.isNull() && !smask.isIndirect()) {
       result.skippedTransparent++;
       continue;
     }
 
-    const f = maxDpi / dpi;
     const nw = Math.max(1, Math.floor(w * f));
     const nh = Math.max(1, Math.floor(h * f));
     const image = doc.loadImage(ref);
@@ -104,7 +146,8 @@ function downsampleImages(doc: mupdf.PDFDocument, maxDpi: number, quality: numbe
     image.destroy();
     const jpeg = pix.asJPEG(Math.round(quality * 100), false);
     pix.destroy();
-    if (jpeg.length >= ref.readRawStream().getLength()) continue; // no gain
+    if (jpeg.length >= ref.readRawStream().getLength() && f === 1) continue; // no gain
+    if (!smask.isNull()) resampleMask(doc, smask, nw, nh);
 
     ref.writeRawStream(jpeg);
     ref.put("Width", nw);
@@ -124,6 +167,10 @@ export const compress: Op<CompressOptions> = ([input], options, ctx) => {
   if (preset === undefined) throw new EngineError("E_BAD_OPTIONS", { op: "compress", msg: "unknown preset" });
   const maxDpi = options.maxImageDpi ?? preset?.maxImageDpi;
   const quality = options.jpegQuality ?? preset?.jpegQuality ?? 0.8;
+  const maxSide = options.maxImageSide;
+  if (maxSide !== undefined && !(Number.isInteger(maxSide) && maxSide >= 16 && maxSide <= 100_000)) {
+    throw new EngineError("E_BAD_OPTIONS", { op: "compress", msg: "maxImageSide out of range" });
+  }
   if (maxDpi !== undefined && !(maxDpi > 0 && maxDpi <= 2400)) {
     throw new EngineError("E_BAD_OPTIONS", { op: "compress", msg: "maxImageDpi out of range" });
   }
@@ -133,7 +180,10 @@ export const compress: Op<CompressOptions> = ([input], options, ctx) => {
   const { out, texts, ds } = withDoc(openPdf(input!), (doc) => {
     const texts = pageTexts(doc);
     ctx.progress(0.2);
-    const ds = preset && maxDpi !== undefined ? downsampleImages(doc, maxDpi, quality) : null;
+    const ds =
+      (preset && maxDpi !== undefined) || maxSide !== undefined
+        ? downsampleImages(doc, { maxDpi: preset ? maxDpi : undefined, maxSide, quality })
+        : null;
     ctx.progress(0.7);
     return { out: save(doc, LOSSLESS_SAVE), texts, ds };
   });
@@ -171,6 +221,7 @@ export const compress: Op<CompressOptions> = ([input], options, ctx) => {
         out_kb: kb(out.length),
         ...(ds ? { images_downsampled: ds.replaced } : {}),
         ...(maxDpi !== undefined && preset ? { dpi: maxDpi } : {}),
+        ...(maxSide !== undefined ? { max_side_px: maxSide } : {}),
       },
     },
   };

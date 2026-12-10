@@ -3,6 +3,11 @@
 
 import * as mupdf from "mupdf";
 import type { DocId, DocInfo, Engine, OpName, OpRequest, OpResult, RenderedPage } from "../contracts.ts";
+import { browserDecoder, browserWebpEncoder } from "./browser-codec.ts";
+import { imageToPdf, sniffImage, type ImageDecoder } from "./images.ts";
+import { crop } from "./ops/crop.ts";
+import { exportImages, type WebpEncoder } from "./ops/export.ts";
+import { scrub } from "./ops/scrub.ts";
 import { hasLayers, looksLikePdf, openPdf, renderPage, withPage } from "./core.ts";
 import { EngineError } from "./errors.ts";
 import { compress } from "./ops/compress.ts";
@@ -20,11 +25,15 @@ const OPS: Partial<Record<OpName, Op<never>>> = {
   encrypt: encrypt as Op<never>,
   decrypt: decrypt as Op<never>,
   compress: compress as Op<never>,
+  crop: crop as Op<never>,
+  scrub: scrub as Op<never>,
 };
 
 interface StoredDoc {
   bytes: Uint8Array;
   info: DocInfo;
+  /** The image this document was made from (SPEC-IMAGES §2). Released with the document. */
+  original?: Uint8Array;
   /** Opened lazily for rendering; ops always open their own copy. */
   view?: mupdf.PDFDocument;
 }
@@ -36,7 +45,7 @@ function newId(): DocId {
   return "d" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-function probe(id: DocId, bytes: Uint8Array): DocInfo {
+function probe(id: DocId, bytes: Uint8Array, source: DocInfo["source"] = "pdf"): DocInfo {
   if (!looksLikePdf(bytes)) throw new EngineError("E_NOT_PDF");
   let doc: mupdf.PDFDocument;
   try {
@@ -46,7 +55,7 @@ function probe(id: DocId, bytes: Uint8Array): DocInfo {
   }
   try {
     if (doc.needsPassword()) {
-      return { id, pages: 0, needsPassword: true, hasLayers: false, sizeBytes: bytes.length };
+      return { id, pages: 0, needsPassword: true, hasLayers: false, sizeBytes: bytes.length, source };
     }
     let pages: number;
     try {
@@ -55,13 +64,22 @@ function probe(id: DocId, bytes: Uint8Array): DocInfo {
       throw new EngineError("E_PDF_CORRUPT", { msg: "page tree unreadable", cause });
     }
     if (pages < 1) throw new EngineError("E_PDF_CORRUPT", { msg: "no pages" });
-    return { id, pages, needsPassword: false, hasLayers: hasLayers(doc), sizeBytes: bytes.length };
+    return { id, pages, needsPassword: false, hasLayers: hasLayers(doc), sizeBytes: bytes.length, source };
   } finally {
     doc.destroy();
   }
 }
 
-export function createLocalEngine(): Engine {
+export interface LocalEngineOptions {
+  /** WebP/AVIF decoder. Default: the browser's, when there is one. */
+  decode?: ImageDecoder;
+  /** WebP encoder. Default: the browser's, when there is one. */
+  encodeWebp?: WebpEncoder;
+}
+
+export function createLocalEngine(opts: LocalEngineOptions = {}): Engine {
+  const decode = opts.decode ?? browserDecoder();
+  const encodeWebp = opts.encodeWebp ?? browserWebpEncoder();
   const docs = new Map<DocId, StoredDoc>();
 
   const get = (id: DocId): StoredDoc => {
@@ -70,10 +88,10 @@ export function createLocalEngine(): Engine {
     return d;
   };
 
-  const put = (bytes: Uint8Array): DocInfo => {
+  const put = (bytes: Uint8Array, source: DocInfo["source"] = "pdf", original?: Uint8Array): DocInfo => {
     const id = newId();
-    const info = probe(id, bytes);
-    docs.set(id, { bytes, info });
+    const info = probe(id, bytes, source);
+    docs.set(id, { bytes, info, original });
     return info;
   };
 
@@ -82,8 +100,14 @@ export function createLocalEngine(): Engine {
       return { engine_version: __ENGINE_VERSION__ };
     },
 
-    async load(bytes) {
-      return put(bytes);
+    async load(bytes, options = {}) {
+      const isPdf = looksLikePdf(bytes);
+      const isImage = !isPdf && sniffImage(bytes) !== null;
+      if (options.accept === "image" && !isImage) throw new EngineError("E_UNSUPPORTED_FORMAT", { msg: "not an image" });
+      if (options.accept === "pdf" && isImage) throw new EngineError("E_UNSUPPORTED_FORMAT", { msg: "image given in PDF mode" });
+      if (!isImage) return put(bytes);
+      const pdf = await imageToPdf(bytes, options.layout ?? {}, decode);
+      return put(pdf, "image", bytes);
     },
 
     async run<O>(req: OpRequest<O>, onProgress?: (p: number) => void): Promise<OpResult> {
@@ -92,8 +116,10 @@ export function createLocalEngine(): Engine {
       if (req.inputs.length === 0) throw new EngineError("E_NO_SELECTION", { op: req.op });
       const inputs = req.inputs.map((id) => get(id).bytes);
       try {
-        const { outputs, report } = op(inputs, req.options as never, { progress: (p) => onProgress?.(p) });
-        return { outputs: outputs.map((b) => put(b).id), report };
+        const originals = req.inputs.map((id) => get(id).original);
+        const { outputs, report } = op(inputs, req.options as never, { progress: (p) => onProgress?.(p), originals });
+        const source = req.inputs.every((id) => get(id).info.source === "image") ? "image" : "pdf";
+        return { outputs: outputs.map((b) => put(b, source).id), report };
       } catch (e) {
         if (e instanceof EngineError) throw e;
         if (e instanceof RangeError || /out of memory/i.test(String(e))) {
@@ -116,6 +142,15 @@ export function createLocalEngine(): Engine {
       d.view ??= openPdf(d.bytes);
       if (pageIndex < 0 || pageIndex >= d.info.pages) throw new EngineError("E_UNEXPECTED", { msg: "page out of range" });
       return withPage(d.view, pageIndex, (page) => renderPage(page, scale));
+    },
+
+    async exportImages(id, options) {
+      try {
+        return await exportImages(get(id).bytes, options, encodeWebp);
+      } catch (e) {
+        if (e instanceof EngineError) throw e;
+        throw new EngineError("E_UNEXPECTED", { msg: "export failed", cause: e });
+      }
     },
 
     async release(id) {

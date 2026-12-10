@@ -11,6 +11,8 @@ export const OP_LABELS: Record<OpName, string> = {
   rasterise: "Rasterise",
   compress: "Compress",
   encrypt: "Encrypt",
+  crop: "Crop",
+  scrub: "Scrub metadata",
 };
 
 export const pipeline = $state({ ops: ["redact"] as OpName[] });

@@ -100,9 +100,9 @@ export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions 
 
   return {
     ping: () => call("ping", []),
-    load(bytes) {
+    load(bytes, options) {
       const owned = ownedBuffer(bytes);
-      return call("load", [owned], [owned.buffer as ArrayBuffer]);
+      return call("load", [owned, options], [owned.buffer as ArrayBuffer]);
     },
     run<O>(req: OpRequest<O>, onProgress?: (p: number) => void) {
       return call("run", [req], [], onProgress);
@@ -110,6 +110,7 @@ export function createEngineClient(spawn: () => WorkerLike, opts: ClientOptions 
     read: (id) => call("read", [id]),
     info: (id) => call("info", [id]),
     render: (id, page, scale) => call("render", [id, page, scale]),
+    exportImages: (id, options) => call("exportImages", [id, options]),
     release: (id) => call("release", [id]),
     dispose() {
       disposed = true;
