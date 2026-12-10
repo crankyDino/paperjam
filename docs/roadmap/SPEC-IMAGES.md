@@ -44,6 +44,7 @@ Alternatives considered:
 Consequences:
 - `Engine.load` keeps taking PDF bytes. A new `images.ts` loader (`src/engine/images.ts`) turns image bytes into a PDF before `load`. Input type is detected from magic bytes, never the file extension.
 - Merge, split, redact, crop, compress, rasterise and encrypt then work on image-sourced docs for free.
+- **Decision: the loader is the only conversion path.** Every image dropped in Image mode is converted at load time, so all Image mode ops see a PDF-backed doc. The "Merge to PDF" op does not convert. It merges the already-converted docs and applies its page-size, margin and fit options (re-laying out pages from the retained source image). Loader defaults are `fit` page size and no metadata.
 - "Image out" is a new export step (§5.6) that renders pages to PNG, JPEG or WebP. For a single-page doc it downloads one file. For many pages it downloads a zip (`zip.ts` exists).
 - Cost: lossless round trips (image → PDF → same image) are not guaranteed except for JPEG and PNG pass-through (§3).
 
@@ -79,7 +80,7 @@ Checks:
 
 ## 4. Crop
 
-New op `crop`, ranked after merge/split and before redact.
+New op `crop`, ranked after merge/split and before redact. Exposed in Image mode only (§6). PDF pages are never cropped from PDF mode.
 
 ```ts
 export interface CropOptions {
@@ -153,7 +154,7 @@ OPERATIONS   (the active mode's ops)
 | Output | PDF | PDF (Merge to PDF) or image files (everything else) |
 
 - **All image work lives under Image mode, including merging images into a PDF.** PDF mode never lists an image op, and Image mode never lists a PDF-only one (Split, Encrypt, Decrypt, Rasterise).
-- Crop on PDF pages stays out of PDF mode for now. If wanted later it is added there as its own PDF op. §4 describes the engine op, which both modes share.
+- Crop is Image mode only. PDF mode has no crop. The engine op in §4 is built on the PDF engine, but only Image mode exposes it.
 - The empty state, drop zone text, "Open PDF" button and dialog copy follow the mode ("No image yet.", "Open images").
 - Dropping the wrong type for the active mode shows `E_UNSUPPORTED_FORMAT` with a hint to switch mode. It never auto-switches.
 
@@ -241,8 +242,6 @@ Each step is a separate PR with green CI, as in SPEC §10.
 
 ## 13. Open questions
 
-- Image mode makes "Merge to PDF" a user-facing op (§6). Internally, does it stay a loader that every image passes through, with the op only choosing options and merging, or does conversion happen only when the op runs? The first keeps one code path for all image ops.
-- Should crop also appear in PDF mode?
 - Size budget for the single file if WASM codecs are added.
 - Does MuPDF.js honour EXIF orientation when embedding JPEG, or must we rotate with `cm`?
 - HEIC: worth a WASM decoder, given licence and size?
