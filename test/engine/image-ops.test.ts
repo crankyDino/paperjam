@@ -194,6 +194,17 @@ describe("compress: Image mode (maxImageSide)", () => {
     assertValidPdf(out);
   });
 
+  test("a masked image in a PDF is downsampled to the dpi limit with its mask, no tools needed", async () => {
+    const e = engineUnderTest();
+    const doc = await e.load(fixtures.photoMasked!());
+    const r = await e.run({ op: "compress", inputs: [doc.id], options: { preset: "balanced" } });
+    expect(failed(r)).toEqual([]);
+    expect(r.report.warnings).toEqual([]);
+    const raw = rawDecompressed(await e.read(r.outputs[0]!));
+    expect(raw).toContain("/SMask");
+    expect(raw).toMatch(/\/Width 600/); // 1600 px at 400 dpi -> 150 dpi
+  });
+
   test("out-of-range maxImageSide is E_BAD_OPTIONS", async () => {
     const e = engineUnderTest();
     const doc = await e.load(pngFixture());
