@@ -128,7 +128,7 @@ test("a PDF with layers shows the layers warning", async ({ page }) => {
   await expect(page.getByTitle(/Has layers/)).toBeVisible();
 });
 
-test("toasts: errors stay, info goes after ~5 s; live regions match severity", async ({ page }) => {
+test("toasts: each kind times out on its own schedule; live regions match severity", async ({ page }) => {
   await page.clock.install();
   await openApp(page);
   await page.locator("#fileInput").setInputFiles({ name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("nope") });
@@ -139,9 +139,12 @@ test("toasts: errors stay, info goes after ~5 s; live regions match severity", a
   await expect(info).toBeVisible();
   await expect(page.getByRole("alert").filter({ has: error })).toHaveAttribute("aria-live", "assertive");
   await expect(page.getByRole("status").filter({ has: info })).toHaveAttribute("aria-live", "polite");
-  await page.clock.runFor(6000);
+  // Info (5 s) is gone well before the error (80 s).
+  await page.clock.runFor(6_000);
   await expect(info).toHaveCount(0);
   await expect(error).toBeVisible();
+  await page.clock.runFor(75_000);
+  await expect(error).toHaveCount(0);
 });
 
 test("WebAssembly unavailable → blocking E_WASM_INIT dialog, not a toast", async ({ page }) => {

@@ -279,7 +279,7 @@ Every user-visible error has a catalogue entry. CI fails if an `ErrorCode` lacks
 - Svelte `Toaster` component, using Tailwind styling.
 - `aria-live="polite"` for warnings and `"assertive"` for errors.
 - Colour is never the only signal: each toast has an icon plus text.
-- Errors don't auto-dismiss. Info and success toasts dismiss after ~5 s.
+- Every toast auto-dismisses, on a timer by kind: success 15 s, info 5 s, warning 45 s, error 80 s. The ✕ button dismisses any of them sooner.
 - Shape: **title**, one-line **hint**, **action buttons**, plus a "Details" button that shows the error code and copies a diagnostic line.
 - Fatal errors (e.g. `E_WASM_INIT`) use a blocking dialog instead of a toast.
 - Plain language: no stack traces or jargon in toasts. Always say whether the user's files are safe.
