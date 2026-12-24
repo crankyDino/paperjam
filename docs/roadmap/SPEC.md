@@ -357,6 +357,11 @@ Each step is a separate PR with green CI.
 
 ## 12. Open questions
 
+### 12.1 Known issues (flag for the next dev cycle)
+
+- **`E_PERMISSION_DENIED` is correct but confusing.** `decrypt` (§6.3/`src/engine/ops/crypt.ts`) rightly refuses to strip protection with anything less than the owner password — a user password that only grants viewing must never be treated as consent to remove the owner's restrictions. The hint text, "Decrypt it with the owner password first", is circular when the user is already in the decrypt flow and doesn't say *why* their working password was rejected. Rewrite it to explain the user/owner password distinction, e.g. "This password only lets you view the file. Removing the lock needs the separate owner (permissions) password." Also fix §8.2's catalogue row and `src/errors.ts` to match.
+- **README oversells the feature.** "Remove a password you know" (README operations table) implies any password that opens the file will remove its protection. In practice only the owner password can. Reword to "Remove a password you know — the owner password removes any lock; a view-only password can't remove edit restrictions it doesn't grant."
+
 - Does the pinned mupdf.js version expose image rewrite/downsample? This decides the §6.2 fallback.
 - Size threshold for warning or blocking large files in-browser, especially on mobile.
 - Zip library for split output: hand-rolled store-only zip vs a small MIT lib.

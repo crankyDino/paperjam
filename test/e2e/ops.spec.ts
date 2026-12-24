@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { fixtures, numbered } from "../fixtures.ts";
 import { pdfinfo, popplerPageCount, popplerText, unzipEntry, unzipList } from "../oracles.ts";
-import { chooseOps, loadPdf, loadPdfs, openApp, runAndDownload } from "./harness.ts";
+import { chooseOps, fileList, loadPdf, loadPdfs, openApp, runAndDownload } from "./harness.ts";
 
 const firstLines = (pdf: Uint8Array) =>
   Array.from({ length: popplerPageCount(pdf) }, (_, i) => popplerText(pdf, i + 1).trim().split("\n")[0]);
@@ -103,4 +103,18 @@ test("redact → encrypt chain from the UI", async ({ page }) => {
   const { bytes, name } = await runAndDownload(page);
   expect(name).toBe("chain-redacted-encrypted.pdf");
   expect(pdfinfo(bytes)).toMatch(/algorithm:AES-256/);
+});
+
+test("rename a file and the new name is used when saving", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, numbered(1), "original.pdf");
+  await page.getByRole("button", { name: "Rename original.pdf" }).click();
+  const field = page.getByLabel("New name for original.pdf");
+  await field.fill("renamed-report");
+  await field.press("Enter");
+  await expect(fileList(page)).toContainText("renamed-report");
+  await expect(fileList(page)).not.toContainText("original.pdf");
+  await chooseOps(page, ["Redact"]);
+  const { name } = await runAndDownload(page);
+  expect(name).toBe("renamed-report-redacted.pdf");
 });

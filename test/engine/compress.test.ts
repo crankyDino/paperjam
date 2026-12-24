@@ -85,11 +85,15 @@ describe.skipIf(!tools.pdfimages)("compress: downsampling", () => {
     expect(pdfImages(out)[0]).toMatchObject({ width: 1600, height: 1200 });
   });
 
-  test("images with transparency are kept at full size, with an E_DOWNSAMPLE_UNSUPPORTED warning", async () => {
+  test("images with a soft mask are downsampled together with their mask, with no warning", async () => {
     const { result, out } = await compress(fixtures.photoMasked!(), { preset: "balanced" });
     expect(failed(result)).toEqual([]);
-    expect(result.report.warnings.map((w) => w.code)).toEqual(["E_DOWNSAMPLE_UNSUPPORTED"]);
-    expect(pdfImages(out).find((i) => i.type === "image")).toMatchObject({ width: 1600, height: 1200 });
+    expect(result.report.warnings).toEqual([]);
+    const imgs = pdfImages(out);
+    const colour = imgs.find((i) => i.type === "image");
+    expect(colour!.xppi).toBeLessThanOrEqual(150);
+    expect(colour!.xppi).toBeGreaterThanOrEqual(140);
+    expect(imgs.some((i) => i.type === "smask")).toBe(true);
   });
 
   test("bad options → E_BAD_OPTIONS", async () => {
