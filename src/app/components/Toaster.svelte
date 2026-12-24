@@ -1,8 +1,8 @@
 <script lang="ts">
   // SPEC §8.3: errors are assertive, warnings/info/success are polite.
-  // Each kind auto-dismisses on its own timer (success 15 s, info 5 s, warn
-  // 45 s, error 80 s); the ✕ button dismisses any of them early. Every toast
-  // has an icon and text.
+  // Each kind auto-dismisses on its own timer (success/info 8 s, warn 45 s,
+  // error 80 s); the ✕ button dismisses any of them early. Every toast has
+  // an icon and text.
   import type { ErrorAction } from "../../contracts.ts";
   import { handleAction } from "../actions.svelte.ts";
   import { dismiss, toasts, type Toast } from "../state/toasts.svelte.ts";

@@ -37,6 +37,16 @@ export const boxes: Record<DocId, Record<number, Rect[]>> = $state({});
 export const crops: Record<DocId, Record<number, Rect>> = $state({});
 export const cropCount = (docId: DocId): number => Object.keys(crops[docId] ?? {}).length;
 
+/** "Show matches" (E_REDACT_LEAK, SPEC §8.3): where redacted text still
+ *  appears, to point at it and let the user add real boxes over it. Cleared
+ *  once a box covers the spot, or a new job runs. */
+export const matchHighlights: { docId: DocId | null; rectsByPage: Record<number, Rect[]> } = $state({ docId: null, rectsByPage: {} });
+
+export function clearMatchHighlights(): void {
+  matchHighlights.docId = null;
+  matchHighlights.rectsByPage = {};
+}
+
 /** Redacted preview of a doc (boxes applied), shown instead of the original. */
 export const previews: Record<DocId, { id: DocId; applied: number; burned: Record<number, number> }> = $state({});
 

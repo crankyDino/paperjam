@@ -21,8 +21,8 @@ let nextId = 1;
 
 /** How long each kind stays before it dismisses itself (SPEC §8.3). */
 const AUTO_DISMISS_MS: Record<ToastKind, number> = {
-  success: 15_000,
-  info: 5_000,
+  success: 8_000,
+  info: 8_000,
   warn: 45_000,
   error: 80_000,
 };

@@ -4,7 +4,7 @@
   // in the render and can't be removed.
   import type { Rect, RenderedPage } from "../../contracts.ts";
   import { applyRedactions, renderPage } from "../actions.svelte.ts";
-  import { activeDoc, boxCount, boxes, cropCount, crops, previews } from "../state/docs.svelte.ts";
+  import { activeDoc, boxCount, boxes, cropCount, crops, matchHighlights, previews } from "../state/docs.svelte.ts";
   import { app } from "../state/mode.svelte.ts";
   import { job, pipeline } from "../state/pipeline.svelte.ts";
   import { input, label, panelHeader } from "../ui.ts";
@@ -52,8 +52,17 @@
     return (boxes[doc.id]![page] ??= []);
   }
 
-  /** Attach rendering + drawing to one page's canvases. */
-  function pageView(stack: HTMLDivElement, args: { id: string; page: number; tool: Tool }) {
+  /** Still-leaking spots from the last "Show matches" (SPEC §8.3), cleared
+   *  page by page once a box is drawn there. */
+  function pageMatches(page: number): Rect[] {
+    return doc && matchHighlights.docId === doc.id ? (matchHighlights.rectsByPage[page] ?? []) : [];
+  }
+
+  /** Attach rendering + drawing to one page's canvases. `hasMatch` isn't used
+   *  directly: passing it makes Svelte re-run `update()` (and so redraw the
+   *  overlay) whenever this page's match-highlight state changes, since
+   *  otherwise only `id`/`page`/`tool` changes would trigger it. */
+  function pageView(stack: HTMLDivElement, args: { id: string; page: number; tool: Tool; hasMatch: boolean }) {
     const canvas = stack.querySelector("canvas.page") as HTMLCanvasElement;
     const overlay = stack.querySelector("canvas.overlay") as HTMLCanvasElement;
     const octx = overlay.getContext("2d")!;
@@ -71,6 +80,17 @@
       octx.lineWidth = 1.5;
       octx.fillRect(x, y, w, h);
       octx.strokeRect(x, y, w, h);
+    }
+
+    function drawMatch(r: Rect) {
+      const [x, y, w, h] = toPixels(r);
+      octx.fillStyle = "rgba(245, 158, 11, 0.25)";
+      octx.strokeStyle = "rgba(245, 158, 11, 0.95)";
+      octx.lineWidth = 2;
+      octx.setLineDash([5, 3]);
+      octx.fillRect(x, y, w, h);
+      octx.strokeRect(x, y, w, h);
+      octx.setLineDash([]);
     }
 
     function drawCrop(r: Rect) {
@@ -93,6 +113,7 @@
         if (r) drawCrop(r);
         return;
       }
+      for (const r of pageMatches(current.page)) drawMatch(r);
       const list = pageBoxes(current.page);
       const done = burned[current.page] ?? 0;
       list.forEach((r, i) => i >= done && drawRect(r));
@@ -170,7 +191,11 @@
       // Ignore accidental clicks: at least ~2pt in each direction.
       if (r[2] - r[0] > 2 && r[3] - r[1] > 2) {
         if (current.tool === "crop") setPageCrop(current.page, r);
-        else pageBoxes(current.page).push(r);
+        else {
+          pageBoxes(current.page).push(r);
+          // A box was drawn here: the match-highlight for this spot has served its purpose.
+          if (doc && matchHighlights.docId === doc.id) delete matchHighlights.rectsByPage[current.page];
+        }
       }
       redraw();
     });
@@ -181,7 +206,7 @@
     });
 
     return {
-      update(next: { id: string; page: number; tool: Tool }) {
+      update(next: { id: string; page: number; tool: Tool; hasMatch: boolean }) {
         const changed = next.id !== current.id;
         current = next;
         if (changed) {
@@ -225,7 +250,10 @@
       {#each Array.from({ length: doc.pages }, (_, i) => i) as page (page)}
         <div class="w-full max-w-3xl scroll-mt-4" data-page-num={page + 1}>
           <div class="mb-1.5 font-mono text-[11px] tracking-wider text-zinc-500 uppercase">Page {page + 1} / {doc.pages}</div>
-          <div class="relative overflow-hidden rounded-md bg-white shadow-lg ring-1 ring-black/5 dark:ring-white/10" use:pageView={{ id: shownId, page, tool }}>
+          <div
+            class="relative overflow-hidden rounded-md bg-white shadow-lg ring-1 ring-black/5 dark:ring-white/10"
+            use:pageView={{ id: shownId, page, tool, hasMatch: pageMatches(page).length > 0 }}
+          >
             <!-- Letter-size placeholder until rendered, so the layout barely moves as pages load. -->
             <canvas class="page block h-auto min-h-8 w-full" width="612" height="792"></canvas>
             <canvas class="overlay absolute inset-0 h-full w-full cursor-crosshair" aria-label={tool === "crop" ? `Page ${page + 1}: drag to draw the crop box` : `Page ${page + 1}: drag to draw a redaction box`}></canvas>

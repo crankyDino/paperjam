@@ -26,6 +26,9 @@ export interface Check {
 export interface ReportWarning {
   code: ErrorCode;
   detail: string;
+  /** Where to draw boxes to fix an `E_REDACT_LEAK` warning: page space rects
+   *  per 0-based page index, so "Show matches" can point at them directly. */
+  matches?: { page: number; rects: Rect[] }[];
 }
 
 export interface Report {
