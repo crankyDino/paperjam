@@ -1,14 +1,15 @@
 // Everything the UI does to the engine. Components call these; they never
 // talk to the engine directly. Every failure goes through `report()`.
 
-import type { AppError, CropOptions, DocId, EncryptOptions, ErrorAction, ExportedImage, OpName, RenderedPage } from "../contracts.ts";
+import type { AppError, CropOptions, DocId, EncryptOptions, ErrorAction, ExportedImage, OpName, Rect, Report, RenderedPage } from "../contracts.ts";
 import { appError, toAppError } from "../errors.ts";
 import { runPipeline, type PipelineStep } from "../pipeline.ts";
 import { zip } from "../zip.ts";
 import { kb } from "../units.ts";
 import { engine, onEngineCrash } from "./engine.ts";
 import {
-  activeDoc, addGridPages, boxCount, boxes, crops, docs, files, grid, modeDocs, previews, removeGridPages, ui, type DocEntry,
+  activeDoc, addGridPages, boxCount, boxes, clearMatchHighlights, crops, docs, files, grid, matchHighlights, modeDocs, previews,
+  removeGridPages, ui, type DocEntry,
 } from "./state/docs.svelte.ts";
 import { logger } from "./state/logs.svelte.ts";
 import { app, type Mode } from "./state/mode.svelte.ts";
@@ -45,9 +46,28 @@ let retry: (() => void) | null = null;
 
 function report(e: unknown, op?: OpName, onRetry?: () => void): AppError {
   const err = toAppError(e, op);
-  if (onRetry) retry = onRetry;
+  // Always set it, even to null: a stale callback from an earlier, unrelated
+  // error must never fire just because this toast also happens to offer Retry.
+  retry = onRetry ?? null;
   showError(err);
   return err;
+}
+
+/** Collect every `E_REDACT_LEAK` match location from this run's reports and
+ *  point "Show matches" at `docId` (the file the boxes were drawn on, still
+ *  open after the run). `docId` is null when the run touched more than one
+ *  file (merge or Image mode batch), since there's then no single file to
+ *  highlight on. */
+function updateMatchHighlights(docId: DocId | null, reports: { op: OpName; report: Report }[]): void {
+  const byPage: Record<number, Rect[]> = {};
+  for (const s of reports) {
+    for (const w of s.report.warnings) {
+      if (w.code !== "E_REDACT_LEAK" || !w.matches) continue;
+      for (const m of w.matches) (byPage[m.page] ??= []).push(...m.rects);
+    }
+  }
+  if (docId && Object.keys(byPage).length) Object.assign(matchHighlights, { docId, rectsByPage: byPage });
+  else clearMatchHighlights();
 }
 
 export function handleAction(a: ErrorAction): void {
@@ -64,9 +84,16 @@ export function handleAction(a: ErrorAction): void {
     case "open-report":
       document.getElementById("report")?.scrollIntoView({ behavior: "smooth" });
       break;
-    case "show-matches":
-      document.getElementById("canvasPanel")?.scrollIntoView({ behavior: "smooth" });
+    case "show-matches": {
+      if (matchHighlights.docId) {
+        ui.activeId = matchHighlights.docId;
+        const firstPage = Math.min(...Object.keys(matchHighlights.rectsByPage).map(Number)) + 1;
+        queueMicrotask(() => document.querySelector(`[data-page-num="${firstPage}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      } else {
+        document.getElementById("canvasPanel")?.scrollIntoView({ behavior: "smooth" });
+      }
       break;
+    }
     case "enter-password":
       // The prompt is already open for the op that needs it.
       break;
@@ -192,6 +219,7 @@ export function removeDoc(id: DocId, release = true): void {
   removeGridPages(id);
   delete boxes[id];
   delete crops[id];
+  if (matchHighlights.docId === id) clearMatchHighlights();
   const p = previews[id];
   delete previews[id];
   files.delete(id);
@@ -366,6 +394,7 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
       stem,
     };
     for (const s of r.reports) for (const w of s.report.warnings) showError(appError(w.code, { op: s.op }));
+    updateMatchHighlights(inputs.length === 1 ? inputs[0]! : null, r.reports);
     if (!r.ok) {
       showError(appError("E_VERIFY_FAILED"));
       return;

@@ -82,7 +82,31 @@ test("a leak warning appears when redacted text also appears elsewhere", async (
   await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[0]!);
   await runAndDownload(page);
   await expect(page.locator("[data-warning=E_REDACT_LEAK]")).toContainText("Redacted text still appears elsewhere");
-  await expect(toast(page, "Redacted text still appears elsewhere")).toBeVisible();
+  const leakToast = toast(page, "Redacted text still appears elsewhere");
+  await expect(leakToast).toBeVisible();
+
+  // "Show matches" draws a highlight over the leaked text (not just a scroll + close).
+  await leakToast.getByRole("button", { name: "Show matches" }).click();
+  await expect(leakToast).toHaveCount(0); // the toast itself still dismisses on click
+  const overlay = page.locator("canvas.overlay").first();
+  await expect(overlay).toBeVisible();
+  // Alpha-blended fill pixels aren't byte-exact after premultiply/unpremultiply
+  // round-tripping in getImageData, so allow a little slack around the amber.
+  const hasAmberPixel = () =>
+    overlay.evaluate((el: HTMLCanvasElement) => {
+      const ctx = el.getContext("2d")!;
+      const { data } = ctx.getImageData(0, 0, el.width, el.height);
+      const near = (v: number, target: number) => Math.abs(v - target) <= 12;
+      for (let i = 0; i < data.length; i += 4) {
+        if (near(data[i]!, 245) && near(data[i + 1]!, 158) && near(data[i + 2]!, 11)) return true;
+      }
+      return false;
+    });
+  expect(await hasAmberPixel()).toBe(true);
+
+  // Drawing a real box over the leaked (second) occurrence clears its highlight.
+  await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[1]!);
+  await expect.poll(hasAmberPixel).toBe(false);
 });
 
 test("a file that isn't a PDF gets the E_NOT_PDF toast", async ({ page }) => {
@@ -128,7 +152,7 @@ test("a PDF with layers shows the layers warning", async ({ page }) => {
   await expect(page.getByTitle(/Has layers/)).toBeVisible();
 });
 
-test("toasts: errors stay, info goes after ~5 s; live regions match severity", async ({ page }) => {
+test("toasts: each kind times out on its own schedule; live regions match severity", async ({ page }) => {
   await page.clock.install();
   await openApp(page);
   await page.locator("#fileInput").setInputFiles({ name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("nope") });
@@ -139,9 +163,12 @@ test("toasts: errors stay, info goes after ~5 s; live regions match severity", a
   await expect(info).toBeVisible();
   await expect(page.getByRole("alert").filter({ has: error })).toHaveAttribute("aria-live", "assertive");
   await expect(page.getByRole("status").filter({ has: info })).toHaveAttribute("aria-live", "polite");
-  await page.clock.runFor(6000);
+  // Info (8 s) is gone well before the error (80 s).
+  await page.clock.runFor(9_000);
   await expect(info).toHaveCount(0);
   await expect(error).toBeVisible();
+  await page.clock.runFor(72_000);
+  await expect(error).toHaveCount(0);
 });
 
 test("WebAssembly unavailable → blocking E_WASM_INIT dialog, not a toast", async ({ page }) => {

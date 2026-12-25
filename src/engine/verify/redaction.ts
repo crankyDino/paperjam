@@ -82,20 +82,33 @@ function boxesBlackCheck(doc: mupdf.PDFDocument, boxes: Map<number, Rect[]>, pag
   };
 }
 
+/** The bounding rect of a search hit (one or more quads, for a match that
+ *  wraps lines), in page space. */
+function quadsToRect(quads: mupdf.Quad[]): Rect {
+  const xs = quads.flatMap((q) => [q[0], q[2], q[4], q[6]]);
+  const ys = quads.flatMap((q) => [q[1], q[3], q[5], q[7]]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
 /** Redacted text still visible elsewhere. A warning only: the same words can
- *  legitimately appear in text the user chose not to redact. */
+ *  legitimately appear in text the user chose not to redact. The match
+ *  locations let "Show matches" point straight at them (SPEC §8.3). */
 function leakWarnings(doc: mupdf.PDFDocument, redactedStrings: string[]): ReportWarning[] {
   const warnings: ReportWarning[] = [];
   const unique = [...new Set(redactedStrings.filter((s) => s.length >= 3))];
   for (const needle of unique) {
     const hitPages: number[] = [];
+    const matches: { page: number; rects: Rect[] }[] = [];
     for (let i = 0; i < doc.countPages(); i++) {
       const page = doc.loadPage(i);
-      if (page.search(needle, "").length > 0) hitPages.push(i + 1);
+      const hits = page.search(needle, "");
       page.destroy();
+      if (hits.length === 0) continue;
+      hitPages.push(i + 1);
+      matches.push({ page: i, rects: hits.map(quadsToRect) });
     }
     if (hitPages.length) {
-      warnings.push({ code: "E_REDACT_LEAK", detail: `"${needle}" still appears unredacted on page ${hitPages.join(", ")}.` });
+      warnings.push({ code: "E_REDACT_LEAK", detail: `"${needle}" still appears unredacted on page ${hitPages.join(", ")}.`, matches });
     }
   }
   return warnings;

@@ -18,7 +18,14 @@ export const toasts: Toast[] = $state([]);
 export const fatal: { error: AppError | null } = $state({ error: null });
 
 let nextId = 1;
-const AUTO_DISMISS_MS = 5000;
+
+/** How long each kind stays before it dismisses itself (SPEC §8.3). */
+const AUTO_DISMISS_MS: Record<ToastKind, number> = {
+  success: 8_000,
+  info: 8_000,
+  warn: 45_000,
+  error: 80_000,
+};
 
 export function dismiss(id: number): void {
   const i = toasts.findIndex((t) => t.id === id);
@@ -28,8 +35,7 @@ export function dismiss(id: number): void {
 function push(t: Omit<Toast, "id">): number {
   const id = nextId++;
   toasts.push({ id, ...t });
-  // Errors and warnings stay until dismissed.
-  if (t.kind === "info" || t.kind === "success") setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
+  setTimeout(() => dismiss(id), AUTO_DISMISS_MS[t.kind]);
   return id;
 }
 

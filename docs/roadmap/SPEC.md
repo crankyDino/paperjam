@@ -279,7 +279,9 @@ Every user-visible error has a catalogue entry. CI fails if an `ErrorCode` lacks
 - Svelte `Toaster` component, using Tailwind styling.
 - `aria-live="polite"` for warnings and `"assertive"` for errors.
 - Colour is never the only signal: each toast has an icon plus text.
-- Errors don't auto-dismiss. Info and success toasts dismiss after ~5 s.
+- Every toast auto-dismisses, on a timer by kind: success and info 8 s, warning 45 s, error 80 s. The ✕ button dismisses any of them sooner.
+- **Show matches** (`E_REDACT_LEAK`): the verifier records the page and rect of every leftover occurrence of redacted text. Clicking the action switches to that file, scrolls to the first affected page, and draws an amber dashed box over each spot in the canvas, so the user can see exactly what to box next. Drawing a real redaction box on a highlighted page clears that page's highlight. Only set when the run touched a single file (not merge or an Image-mode batch), since there's then no one file to point at.
+- **Retry**: the callback is only ever the one passed to the error that produced the visible toast. A toast shown with no retry callback clears any earlier one, so an unrelated stale action can never fire.
 - Shape: **title**, one-line **hint**, **action buttons**, plus a "Details" button that shows the error code and copies a diagnostic line.
 - Fatal errors (e.g. `E_WASM_INIT`) use a blocking dialog instead of a toast.
 - Plain language: no stack traces or jargon in toasts. Always say whether the user's files are safe.
