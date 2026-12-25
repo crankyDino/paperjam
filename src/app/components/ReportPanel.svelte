@@ -2,7 +2,7 @@
   // Verification results (SPEC §7.1). Status is icon + text, never colour
   // alone. Failed checks block the download until the user confirms.
   import { CATALOGUE } from "../../errors.ts";
-  import { download } from "../actions.svelte.ts";
+  import { download, handleAction } from "../actions.svelte.ts";
   import { job, opLabel } from "../state/pipeline.svelte.ts";
 
   const r = $derived(job.result);
@@ -32,9 +32,23 @@
           </li>
         {/each}
         {#each step.report.warnings as w, wi (wi)}
-          <li class="flex gap-2 text-sm" data-warning={w.code}>
-            <span aria-hidden="true" class="text-amber-700 dark:text-amber-400">!</span>
-            <span><span class="sr-only">Warning: </span>{CATALOGUE[w.code].title}<span class="block text-xs text-zinc-500">{w.detail}</span></span>
+          <li class="text-sm" data-warning={w.code}>
+            {#if w.code === "E_REDACT_LEAK"}
+              <button
+                type="button"
+                class="flex w-full items-start gap-2 rounded px-1 py-0.5 text-left hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                title="Scroll to the file and highlight where this text still appears"
+                onclick={() => handleAction("show-matches")}
+              >
+                <span aria-hidden="true" class="text-amber-700 dark:text-amber-400">!</span>
+                <span><span class="sr-only">Warning: </span>{CATALOGUE[w.code].title}<span class="block text-xs text-zinc-500">{w.detail}</span></span>
+              </button>
+            {:else}
+              <div class="flex items-start gap-2">
+                <span aria-hidden="true" class="text-amber-700 dark:text-amber-400">!</span>
+                <span><span class="sr-only">Warning: </span>{CATALOGUE[w.code].title}<span class="block text-xs text-zinc-500">{w.detail}</span></span>
+              </div>
+            {/if}
           </li>
         {/each}
         {#if Object.keys(step.report.stats).length}

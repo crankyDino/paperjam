@@ -91,14 +91,17 @@ function quadsToRect(quads: mupdf.Quad[]): Rect {
 }
 
 /** Redacted text still visible elsewhere. A warning only: the same words can
- *  legitimately appear in text the user chose not to redact. The match
- *  locations let "Show matches" point straight at them (SPEC §8.3). */
+ *  legitimately appear in text the user chose not to redact. One combined
+ *  warning covers every leftover piece of text, not one per piece, so a run
+ *  with several leaks still shows a single toast and a single report line.
+ *  The match locations (every occurrence, for every piece) let "Show
+ *  matches" point at all of them at once (SPEC §8.3). */
 function leakWarnings(doc: mupdf.PDFDocument, redactedStrings: string[]): ReportWarning[] {
-  const warnings: ReportWarning[] = [];
+  const matches: { page: number; rects: Rect[] }[] = [];
+  const clauses: string[] = [];
   const unique = [...new Set(redactedStrings.filter((s) => s.length >= 3))];
   for (const needle of unique) {
     const hitPages: number[] = [];
-    const matches: { page: number; rects: Rect[] }[] = [];
     for (let i = 0; i < doc.countPages(); i++) {
       const page = doc.loadPage(i);
       const hits = page.search(needle, "");
@@ -107,11 +110,11 @@ function leakWarnings(doc: mupdf.PDFDocument, redactedStrings: string[]): Report
       hitPages.push(i + 1);
       matches.push({ page: i, rects: hits.map(quadsToRect) });
     }
-    if (hitPages.length) {
-      warnings.push({ code: "E_REDACT_LEAK", detail: `"${needle}" still appears unredacted on page ${hitPages.join(", ")}.`, matches });
-    }
+    if (hitPages.length) clauses.push(`"${needle}" on page ${hitPages.join(", ")}`);
   }
-  return warnings;
+  if (clauses.length === 0) return [];
+  const detail = clauses.length === 1 ? `Still appears unredacted: ${clauses[0]}.` : `Still appears unredacted: ${clauses.join("; ")}.`;
+  return [{ code: "E_REDACT_LEAK", detail, matches }];
 }
 
 /** Interior of `rect` (page space) is black in a render. A 1pt inset avoids
