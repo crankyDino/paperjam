@@ -109,6 +109,39 @@ test("a leak warning appears when redacted text also appears elsewhere", async (
   await expect.poll(hasAmberPixel).toBe(false);
 });
 
+test("the Verification panel's leak warning is clickable and scrolls to the match, same as the toast", async ({ page }) => {
+  await openApp(page);
+  // A leak on page 2, so clicking has something real to scroll to (page 1
+  // starts in view; page 2 does not).
+  const bytes = fixtures.leakOnPageTwo!();
+  await loadPdf(page, bytes);
+  await drawBox(page, 0, boxesFor(bytes, 0, SECRET)[0]!);
+  await runAndDownload(page);
+
+  // Dismiss the toast first: the report row must work on its own, not only
+  // while the toast that originally announced it is still showing.
+  const leakToast = toast(page, "Redacted text still appears elsewhere");
+  await leakToast.getByLabel("Dismiss").click();
+  await expect(leakToast).toHaveCount(0);
+
+  await expect(page.locator('[data-page-num="2"]')).not.toBeInViewport();
+  const warningRow = page.locator("[data-warning=E_REDACT_LEAK]").getByRole("button");
+  await warningRow.click();
+  await expect(page.locator('[data-page-num="2"]')).toBeInViewport();
+
+  const overlay = page.locator("canvas.overlay").nth(1);
+  const hasAmberPixel = await overlay.evaluate((el: HTMLCanvasElement) => {
+    const ctx = el.getContext("2d")!;
+    const { data } = ctx.getImageData(0, 0, el.width, el.height);
+    const near = (v: number, target: number) => Math.abs(v - target) <= 12;
+    for (let i = 0; i < data.length; i += 4) {
+      if (near(data[i]!, 245) && near(data[i + 1]!, 158) && near(data[i + 2]!, 11)) return true;
+    }
+    return false;
+  });
+  expect(hasAmberPixel).toBe(true);
+});
+
 test("a file that isn't a PDF gets the E_NOT_PDF toast", async ({ page }) => {
   await openApp(page);
   await page.locator("#fileInput").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("just text") });

@@ -110,6 +110,9 @@ export const fixtures: Record<string, () => Uint8Array> = {
 
   repeated: () => build([{ content: STD_PAGE + textLine(72, 640, `Mentioned again: ${SECRET}`) }]),
 
+  /** The secret is boxed on page 1, but repeats, unredacted, on page 2. */
+  leakOnPageTwo: () => build([{ content: STD_PAGE }, { content: textLine(72, 700, `Mentioned again: ${SECRET}`) }]),
+
   multiPage: () => build([{ content: STD_PAGE }, { content: textLine(72, 700, "Page two has no secret") }]),
 
   // Text drawn from inside a Form XObject, not the page content stream.
