@@ -15,7 +15,15 @@ function fromBase64(b64: string): Uint8Array {
 }
 
 const gz = fromBase64(wasmGzB64);
-// A Response over a local stream is not a network request.
-const stream = new Blob([gz as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("gzip"));
+// Stream the bytes directly, not via Blob.stream(): WebKit reads a Blob by
+// loading an internal blob: URL, which fails ("NotReadableError: The I/O read
+// operation failed.") inside a worker started from file://. A Response over a
+// local stream is not a network request.
+const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+  start(c) {
+    c.enqueue(gz as Uint8Array<ArrayBuffer>);
+    c.close();
+  },
+}).pipeThrough(new DecompressionStream("gzip"));
 const wasmBinary = new Uint8Array(await new Response(stream).arrayBuffer());
 (globalThis as Record<string, unknown>).$libmupdf_wasm_Module = { wasmBinary };

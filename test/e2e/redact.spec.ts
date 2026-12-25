@@ -129,17 +129,20 @@ test("the Verification panel's leak warning is clickable and scrolls to the matc
   await warningRow.click();
   await expect(page.locator('[data-page-num="2"]')).toBeInViewport();
 
+  // Page 2 renders lazily once scrolled into view, so its overlay may not be
+  // painted yet: poll rather than sample once.
   const overlay = page.locator("canvas.overlay").nth(1);
-  const hasAmberPixel = await overlay.evaluate((el: HTMLCanvasElement) => {
-    const ctx = el.getContext("2d")!;
-    const { data } = ctx.getImageData(0, 0, el.width, el.height);
-    const near = (v: number, target: number) => Math.abs(v - target) <= 12;
-    for (let i = 0; i < data.length; i += 4) {
-      if (near(data[i]!, 245) && near(data[i + 1]!, 158) && near(data[i + 2]!, 11)) return true;
-    }
-    return false;
-  });
-  expect(hasAmberPixel).toBe(true);
+  const hasAmberPixel = () =>
+    overlay.evaluate((el: HTMLCanvasElement) => {
+      const ctx = el.getContext("2d")!;
+      const { data } = ctx.getImageData(0, 0, el.width, el.height);
+      const near = (v: number, target: number) => Math.abs(v - target) <= 12;
+      for (let i = 0; i < data.length; i += 4) {
+        if (near(data[i]!, 245) && near(data[i + 1]!, 158) && near(data[i + 2]!, 11)) return true;
+      }
+      return false;
+    });
+  await expect.poll(hasAmberPixel).toBe(true);
 });
 
 test("a file that isn't a PDF gets the E_NOT_PDF toast", async ({ page }) => {
