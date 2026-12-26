@@ -95,6 +95,92 @@ test("pipeline: shows the enforced order; an invalid chain is explained and can'
   await expect(page.locator("#exportBtn")).toBeDisabled();
 });
 
+test("rasterise is terminal: a chain with Encrypt after it is explained and can't run", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.plain!());
+  await chooseOps(page, ["Redact", "Rasterise", "Encrypt"]);
+  await expect(page.getByRole("alert").filter({ hasText: "Rasterise saves the pages as image files" })).toBeVisible();
+  await expect(page.locator("#exportBtn")).toBeDisabled();
+  await chooseOps(page, ["Redact", "Rasterise"]);
+  await expect(page.getByTestId("run-order")).toHaveText("Runs as: Redact → Rasterise");
+  await expect(page.locator("#exportBtn")).toBeEnabled();
+});
+
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const isPng = (b: Uint8Array) => PNG_SIG.every((v, i) => b[i] === v);
+const pngSize = (b: Uint8Array) => {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return [v.getUint32(16), v.getUint32(20)];
+};
+
+test("rasterise (PNG): a one-page PDF downloads one PNG at the chosen dpi, not a PDF", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.plain!(), "doc.pdf");
+  await chooseOps(page, ["Rasterise"]);
+  await page.getByRole("radiogroup", { name: "Image format" }).getByText("PNG").click();
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("doc-flattened.png");
+  expect(isPng(bytes)).toBe(true);
+  expect(new TextDecoder().decode(bytes.subarray(0, 4))).not.toBe("%PDF");
+  // US Letter (612 × 792 pt) at the default 150 dpi.
+  expect(pngSize(bytes)).toEqual([Math.round((612 * 150) / 72), Math.round((792 * 150) / 72)]);
+  await expect(page.getByTestId("report-summary")).toContainText("All checks passed");
+});
+
+test("rasterise (JPEG, default): a multi-page PDF downloads one zip of JPEGs, one per page", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, numbered(3), "three.pdf");
+  await chooseOps(page, ["Rasterise"]);
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("three-flattened.zip");
+  const zip = unzipList(bytes);
+  expect(zip.ok).toBe(true);
+  expect(zip.names).toEqual(["three-flattened-p1.jpg", "three-flattened-p2.jpg", "three-flattened-p3.jpg"]);
+  for (const n of zip.names) expect([...unzipEntry(bytes, n).subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+});
+
+test("redact → rasterise from the UI downloads the redacted page as an image", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, fixtures.plain!(), "doc.pdf");
+  await chooseOps(page, ["Redact", "Rasterise"]);
+  await page.getByRole("radiogroup", { name: "Image format" }).getByText("PNG").click();
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("doc-redacted-flattened.png");
+  expect(isPng(bytes)).toBe(true);
+  await expect(page.getByTestId("report-summary")).toContainText("All checks passed");
+});
+
+test("rasterise on its own leaves the open file usable; Keep working opens the images in Image mode", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, numbered(2), "two.pdf");
+  await chooseOps(page, ["Rasterise"]);
+  expect((await runAndDownload(page)).name).toBe("two-flattened.zip");
+  // A second run on the same file: it must not have been released.
+  await chooseOps(page, ["Compress"]);
+  const again = await runAndDownload(page);
+  expect(again.name).toBe("two-compressed.pdf");
+  expect(popplerPageCount(again.bytes)).toBe(2);
+  await chooseOps(page, ["Rasterise"]);
+  await runAndDownload(page);
+  await page.getByRole("button", { name: "Keep working on the output" }).click();
+  await expect(page.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
+  await expect(fileList(page)).toContainText("two-flattened-p1.jpg");
+  await expect(fileList(page)).toContainText("two-flattened-p2.jpg");
+});
+
+test("split → rasterise: every part is named after the input with its part number", async ({ page }) => {
+  await openApp(page);
+  await loadPdf(page, numbered(3), "three.pdf");
+  await chooseOps(page, ["Split", "Rasterise"]);
+  await page.getByRole("radiogroup", { name: "Split by" }).getByText("Per page").click();
+  await page.getByRole("radiogroup", { name: "Image format" }).getByText("PNG").click();
+  const { bytes, name } = await runAndDownload(page);
+  expect(name).toBe("three-split-flattened.zip");
+  const zip = unzipList(bytes);
+  expect(zip.names).toEqual(["three-split-flattened-part-1.png", "three-split-flattened-part-2.png", "three-split-flattened-part-3.png"]);
+  for (const n of zip.names) expect(isPng(unzipEntry(bytes, n))).toBe(true);
+});
+
 test("redact → encrypt chain from the UI", async ({ page }) => {
   await openApp(page);
   await loadPdf(page, fixtures.plain!(), "chain.pdf");

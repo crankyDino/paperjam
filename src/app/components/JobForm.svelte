@@ -17,7 +17,7 @@
     compress: "Make the file smaller",
     encrypt: "Add a password",
     decrypt: "Remove a password",
-    rasterise: "Pages become images",
+    rasterise: "Save pages as image files",
     crop: "Cut each image to a box",
     scrub: "Remove EXIF and other metadata",
   };
@@ -287,6 +287,7 @@
         ]}
         bind:value={settings.rasterise.format}
       />
+      <p class={note}>Downloads an image file per page (several download as one zip). Nothing can run after it.</p>
       <p class="text-xs text-amber-700 dark:text-amber-400">The output is images only: not searchable, and text can't be copied.</p>
     </fieldset>
   {/if}

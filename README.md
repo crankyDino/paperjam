@@ -9,11 +9,11 @@ An offline PDF and image toolkit that runs in your browser. Nothing is uploaded:
 | **Redact** | **Removes** what you black out (text, image pixels, drawings), instead of covering it up. Everything else stays real, searchable text. |
 | **Merge / Split** | Combine files with pages in any order, rotated or dropped; split by ranges (`1-3,5,7-`), every N pages, or one file per page. |
 | **Encrypt / Remove password** | AES-256 only, with print/copy/edit/comment permissions. Remove a password you know. |
-| **Rasterise** | Turn pages into images. No text survives, so the result isn't searchable. |
+| **Rasterise** | Save every page as an image file (PNG or JPEG, at the dpi you pick). Several pages download as one zip. Nothing can be chained after it. To get a PDF whose pages are pictures instead, use Redact's **Flatten to images** mode. |
 | **Image mode** | A **PDF \| Image** toggle above the controls. Images: crop (delete what's outside the box), redact, merge into one PDF (fit, A4 or Letter), compress (quality and longest side), scrub EXIF/GPS, save as PNG, JPEG or WebP. Images are converted to PDF pages when opened, so every check below applies to them too. |
 | **Compress** | Lossless rewrite, or also shrink images to 150 dpi (balanced) or 96 dpi (small). |
 
-Operations can be chained. They always run in a safe order: remove password → merge/split → crop → redact → rasterise → compress → scrub → encrypt.
+Operations can be chained. They always run in a safe order: remove password → merge/split → crop → redact → rasterise → compress → scrub → encrypt. Rasterise makes image files, so it always comes last: compress, scrub and encrypt can't follow it.
 
 Forked from [Offline PDF Redactor](https://github.com/vbookshelf/Offline-PDF-Redactor), which flattened every page to an image. That approach is still available as the **Flatten to images** redaction mode.
 
@@ -58,7 +58,7 @@ Every operation opens its output from scratch and checks it, rather than trustin
 | Merge / Split | page totals; every page has the text of its source page |
 | Encrypt | encrypted with AES-256; locked without the password; opens with the user and owner passwords; page count |
 | Remove password | opens without a password; page count |
-| Rasterise | page count; no extractable text |
+| Rasterise | every image file is re-read: right format (PNG/JPEG), right pixel size, no metadata |
 | Compress | page count; text unchanged on every page. Reports sizes before and after |
 
 Redaction also **warns** you if text you redacted still appears somewhere you didn't box, such as a name you blacked out on page 1 that's also on page 4.

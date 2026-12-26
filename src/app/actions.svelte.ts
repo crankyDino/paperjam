@@ -3,7 +3,7 @@
 
 import type { AppError, CropOptions, DocId, EncryptOptions, ErrorAction, ExportedImage, OpName, Rect, Report, RenderedPage } from "../contracts.ts";
 import { appError, toAppError } from "../errors.ts";
-import { runPipeline, type PipelineStep } from "../pipeline.ts";
+import { rasteriseImageOptions, runPipeline, type PipelineResult, type PipelineStep } from "../pipeline.ts";
 import { zip } from "../zip.ts";
 import { kb } from "../units.ts";
 import { engine, onEngineCrash } from "./engine.ts";
@@ -289,10 +289,17 @@ export interface Secrets {
 export function switchMode(next: Mode): void {
   if (next === app.mode) return;
   if (job.running) return;
-  if (job.result) for (const id of job.result.outputs) void engine.release(id).catch(() => {});
+  releaseResult();
   job.result = null;
   Object.assign(output, { sha256: "", name: "", size: 0 });
   setMode(next);
+}
+
+/** Free the finished job's outputs. An output can be an input that is still
+ *  open (PDF-mode Rasterise on its own runs no engine step), so open files
+ *  are never released here. */
+function releaseResult(): void {
+  for (const id of job.result?.outputs ?? []) if (!docs.some((d) => d.id === id)) void engine.release(id).catch(() => {});
 }
 
 const SUFFIX: Record<OpName, string> = {
@@ -371,21 +378,29 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
   const first = docs.find((d) => d.id === inputs[0])!;
   const stems = (merging ? [first] : inputs.map((id) => docs.find((d) => d.id === id)!)).map((d) => d.name.replace(/\.[a-z0-9]+$/i, ""));
   const mode = app.mode;
+  // PDF-mode Rasterise is terminal (planPipeline allows nothing after it) and
+  // hands back image files: the steps before it run in the engine, then
+  // download() exports the result with exportImages (SPEC §6.4).
+  const rasterising = mode === "pdf" && pipeline.ops.includes("rasterise");
+  const steps = stepsFor(inputs, secrets, decryptPassword).filter((s) => !(rasterising && s.op === "rasterise"));
 
-  if (job.result) for (const id of job.result.outputs) void engine.release(id).catch(() => {});
+  releaseResult();
   Object.assign(job, { running: true, progress: 0, op: p.steps[0]!.op, result: null, overridden: false });
   try {
-    const r = await runPipeline(engine, inputs, stepsFor(inputs, secrets, decryptPassword), {
-      onProgress: (x) => (job.progress = x),
-      onStep: (s) => (job.op = s.op),
-    });
+    const r: PipelineResult = steps.length
+      ? await runPipeline(engine, inputs, steps, {
+          onProgress: (x) => (job.progress = x),
+          onStep: (s) => (job.op = s.op),
+        })
+      : { outputs: inputs, reports: [], ok: true };
     const suffix = p.steps.map((s) => SUFFIX[s.op]).join("-");
     const stem = first.name.replace(/\.[a-z0-9]+$/i, "") + "-" + suffix;
-    // Image mode hands back image files unless the images were merged into a PDF.
-    const kind = mode === "image" && !merging ? "images" : "pdf";
+    // Image mode hands back image files unless the images were merged into a
+    // PDF. PDF mode does when Rasterise is in the chain.
+    const kind = rasterising || (mode === "image" && !merging) ? "images" : "pdf";
     job.result = {
       kind,
-      images: kind === "images" ? { ...settings.imageExport } : undefined,
+      images: rasterising ? rasteriseImageOptions($state.snapshot(settings.rasterise)) : kind === "images" ? { ...settings.imageExport } : undefined,
       stems,
       suffix,
       outputs: r.outputs,
@@ -424,9 +439,12 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
 
 export const output = $state({ sha256: "", name: "", size: 0 });
 
-/** File name of output `i` of `n`, zero-padded so they sort. */
+/** Part number `i` of `n`, zero-padded so they sort. */
+const partNo = (i: number, n: number) => String(i + 1).padStart(String(n).length, "0");
+
+/** File name of output `i` of `n`. */
 function partName(stem: string, i: number, n: number): string {
-  return n === 1 ? `${stem}.pdf` : `${stem}-part-${String(i + 1).padStart(String(n).length, "0")}.pdf`;
+  return n === 1 ? `${stem}.pdf` : `${stem}-part-${partNo(i, n)}.pdf`;
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {
@@ -448,15 +466,19 @@ function save(blob: Blob, name: string): void {
 
 const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" } as const;
 
-/** The job's image files, named after the files they came from. Names that
- *  would repeat get a number, so a zip never holds two files of one name. */
+/** The job's image files, named after the files they came from (a split's
+ *  parts after the one input, with their part number). Names that would
+ *  repeat get a number, so a zip never holds two files of one name. */
 async function imageFiles(r: JobResult): Promise<{ name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[]> {
   const files: { name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[] = [];
   const used = new Set<string>();
-  for (let i = 0; i < r.outputs.length; i++) {
-    const imgs = await engine.exportImages(r.outputs[i]!, { format: r.images!.format, quality: r.images!.quality });
+  const n = r.outputs.length;
+  const parts = r.stems.length === 1 && n > 1;
+  for (let i = 0; i < n; i++) {
+    const imgs = await engine.exportImages(r.outputs[i]!, { format: r.images!.format, quality: r.images!.quality, scale: r.images!.scale });
+    const stem = parts ? `${r.stems[0]}-${r.suffix}-part-${partNo(i, n)}` : `${r.stems[i] ?? "image"}-${r.suffix}`;
     for (const img of imgs) {
-      const base = `${r.stems[i] ?? "image"}-${r.suffix}${imgs.length > 1 ? `-p${img.page + 1}` : ""}`;
+      const base = `${stem}${imgs.length > 1 ? `-p${img.page + 1}` : ""}`;
       let name = `${base}.${img.ext}`;
       for (let n = 2; used.has(name); n++) name = `${base}-${n}.${img.ext}`;
       used.add(name);
@@ -513,6 +535,8 @@ export async function continueWithOutput(): Promise<void> {
   try {
     if (r.kind === "images") {
       for (const f of await imageFiles(r)) await openFile(new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: MIME[f.ext] }), "image");
+      // PDF-mode Rasterise made these: show them where they were opened.
+      if (app.mode !== "image") switchMode("image");
       return;
     }
     const target: Mode = "pdf";

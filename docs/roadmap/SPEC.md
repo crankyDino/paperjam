@@ -163,6 +163,7 @@ decrypt → merge/split → redact → rasterise → compress → encrypt
 
 - `encrypt` is always last.
 - `rasterise` after `redact` is allowed (belt-and-braces mode).
+- `rasterise` is terminal: `planPipeline` rejects any chain that also has an op ranked after it (`compress`, `scrub`, `encrypt`), via the same `CONFLICTS` list as every other invalid chain. See §6.4.
 - Intermediate docs stay in the worker. Only the final output is offered for download.
 
 ## 6. Operations
@@ -186,10 +187,20 @@ API names below are indicative. **Verify them against the pinned mupdf.js versio
 - Checks: reopen without a password and expect it to fail (encrypt) or succeed (decrypt). Reopen with the password and check the page count.
 
 ### 6.4 Rasterise
-- Options: `dpi` (default 150), `format: 'png' | 'jpeg'`, `pages?`.
-- Render each page to a pixmap and build a new PDF from the images.
-- Output is **not searchable**. The UI must say so.
-- Checks: page count, no extractable text (confirms the flatten worked).
+"Rasterise" means two related things. Keep them apart:
+
+**(a) The engine op `rasterise`** (`src/engine/ops/rasterise.ts`, `engine.run({ op: "rasterise" })`). Its output is a **PDF of images**.
+- Options: `dpi` (default 150), `format: 'png' | 'jpeg'` (default jpeg), `jpegQuality` (default 0.85), `pages?`.
+- Renders each selected page to a pixmap at `dpi / 72` pixels per point and builds a new PDF from the images. Other pages are copied as they are.
+- Returns PDF `DocId`s like every other op, so any direct engine or `runPipeline` caller (and the planned Phase 3 server) can still use it. `rasterisePages()` from the same file is what Redact's **Flatten to images** mode (§6.1) runs. That mode's output stays one PDF and is unchanged.
+- Output is **not searchable**. Checks: page count, no extractable text (confirms the flatten worked).
+
+**(b) The user-facing "Rasterise" step in PDF mode** (the app's Operations list). Its output is **image files**, not a PDF.
+- `runJob` (`src/app/actions.svelte.ts`) takes the step out of the engine chain. The steps before it run as usual. The job result becomes `kind: "images"` with `rasteriseImageOptions(settings)` (`src/pipeline.ts`): `{ format, quality: jpegQuality, scale: dpi / 72 }`.
+- `download()` turns each final PDF into one file per page with `engine.exportImages()` (the same path Image mode's "Save as" uses, SPEC-IMAGES §5.6). One file downloads as `<name>-<suffix>.png|.jpg`. Several download as one zip, with pages named `-p<N>` and a split's parts named `-part-<N>`. `exportImages` re-reads every file and checks its format, size and that it has no metadata.
+- **Terminal:** nothing can follow it (see §5.3). The UI shows the `planPipeline` reason and disables Run.
+- "Keep working on the output" opens the images in Image mode.
+- The UI must say the output is images and isn't searchable.
 
 ### 6.5 Merge / Split
 - Merge: N inputs plus a page order taken from the PageGrid (reorder, delete, rotate). Use graft/insert pages into a new doc.

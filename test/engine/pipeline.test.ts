@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { runPipeline } from "../../src/pipeline.ts";
+import { rasteriseImageOptions, runPipeline } from "../../src/pipeline.ts";
 import { SECRET, boxesFor, fixtures, mupdfText, numbered } from "../fixtures.ts";
 import { pdfinfo, popplerPageCount, popplerText, tools } from "../oracles.ts";
 import { engineUnderTest } from "./harness.ts";
@@ -81,6 +81,16 @@ describe("runPipeline", () => {
     });
   });
 
+  test.each(["compress", "scrub", "encrypt"] as const)("rasterise → %s is refused before anything runs: rasterise is terminal", async (after) => {
+    const e = engineUnderTest();
+    const doc = await e.load(fixtures.plain!());
+    const made: string[] = [];
+    await expect(
+      runPipeline(e, [doc.id], [{ op: "rasterise", options: { dpi: 30 } }, { op: after, options: {} }], { onStep: (s) => made.push(...s.outputs) }),
+    ).rejects.toMatchObject({ code: "E_BAD_OPTIONS" });
+    expect(made).toEqual([]);
+  });
+
   test("a failing step releases what it made so far and rethrows", async () => {
     const e = engineUnderTest();
     const doc = await e.load(fixtures.encrypted!());
@@ -97,11 +107,47 @@ describe("runPipeline", () => {
     const e = engineUnderTest();
     const doc = await e.load(numbered(3));
     const seen: number[] = [];
-    await runPipeline(e, [doc.id], [{ op: "rasterise", options: { dpi: 30 } }, { op: "compress", options: { preset: "lossless" } }], {
+    await runPipeline(e, [doc.id], [{ op: "rasterise", options: { dpi: 30 } }, { op: "redact", options: { boxes: {}, mode: "true" } }], {
       onProgress: (p) => seen.push(p),
     });
     expect([...seen].sort((x, y) => x - y)).toEqual(seen);
     expect(seen.at(-1)).toBe(1);
     expect(seen[0]).toBeLessThan(0.5);
+  });
+});
+
+// What the UI's "Rasterise" step hands the user: the chain's final PDF,
+// exported page by page as image files with the rasterise settings.
+describe("rasterise as image files (exportImages with rasteriseImageOptions)", () => {
+  const PDF = new TextEncoder().encode("%PDF");
+  const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] === v);
+  const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const JPEG_SIG = [0xff, 0xd8, 0xff];
+
+  test("PNG: one real PNG per page at dpi / 72 pixels per point, no PDF", async () => {
+    const e = engineUnderTest();
+    const doc = await e.load(numbered(3));
+    const page = await e.render(doc.id, 0, 1);
+    const imgs = await e.exportImages(doc.id, rasteriseImageOptions({ dpi: 144, format: "png" }));
+    expect(imgs.map((i) => [i.page, i.ext])).toEqual([[0, "png"], [1, "png"], [2, "png"]]);
+    for (const img of imgs) {
+      expect(startsWith(img.bytes, PNG_SIG)).toBe(true);
+      expect(startsWith(img.bytes, [...PDF])).toBe(false);
+      expect(Math.abs(img.width - page.width * 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs(img.height - page.height * 2)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("JPEG: real JPEG bytes, lower quality makes a smaller file, no PDF", async () => {
+    const e = engineUnderTest();
+    const doc = await e.load(fixtures.plain!());
+    const [hi] = await e.exportImages(doc.id, rasteriseImageOptions({ dpi: 100, format: "jpeg", jpegQuality: 0.95 }));
+    const [lo] = await e.exportImages(doc.id, rasteriseImageOptions({ dpi: 100, format: "jpeg", jpegQuality: 0.3 }));
+    for (const img of [hi!, lo!]) {
+      expect(img.ext).toBe("jpg");
+      expect(startsWith(img.bytes, JPEG_SIG)).toBe(true);
+      expect(startsWith(img.bytes, [...PDF])).toBe(false);
+    }
+    expect(lo!.bytes.length).toBeLessThan(hi!.bytes.length);
   });
 });

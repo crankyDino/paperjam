@@ -1,7 +1,7 @@
 // Chaining ops (SPEC §5.3). planPipeline is pure (the UI derives validity
 // from it); runPipeline drives any Engine and keeps intermediates in it.
 
-import type { DocId, Engine, ErrorCode, OpName, Report } from "./contracts.ts";
+import type { DocId, Engine, ErrorCode, ExportImagesOptions, OpName, RasteriseOptions, Report } from "./contracts.ts";
 import { appError } from "./errors.ts";
 
 export interface PipelineStep<O = unknown> {
@@ -9,7 +9,8 @@ export interface PipelineStep<O = unknown> {
   options: O;
 }
 
-/** decrypt → merge/split → crop → redact → rasterise → compress → scrub → encrypt */
+/** decrypt → merge/split → crop → redact → rasterise → compress → scrub → encrypt.
+ *  Rasterise is terminal: CONFLICTS forbids anything ranked after it. */
 const RANK: Record<OpName, number> = {
   decrypt: 0,
   merge: 1,
@@ -36,7 +37,25 @@ const CONFLICTS: { ops: [OpName, OpName]; reason: string }[] = [
   { ops: ["merge", "crop"], reason: 'Merge first, then use "Keep working on the output" to crop the merged file.' },
   { ops: ["crop", "redact"], reason: "Crop first, as a separate run, then draw the redaction boxes on the cropped pages." },
   { ops: ["merge", "redact"], reason: 'Merge first, then use "Keep working on the output" to redact the merged file.' },
+  // The user-facing Rasterise step hands back image files (SPEC §6.4), so no
+  // PDF op can follow it. These are all the ops ranked after rasterise.
+  ...(
+    [
+      ["compress", "Compress"],
+      ["scrub", "Scrub metadata"],
+      ["encrypt", "Encrypt"],
+    ] as const
+  ).map(([op, name]) => ({
+    ops: ["rasterise", op] as [OpName, OpName],
+    reason: `Rasterise saves the pages as image files, so nothing can run after it. Remove ${name}, or remove Rasterise.`,
+  })),
 ];
+
+/** Options for exportImages that give the image files the user-facing
+ *  Rasterise step produces: `dpi` (default 150) becomes `scale = dpi / 72`. */
+export function rasteriseImageOptions(o: RasteriseOptions): Required<Pick<ExportImagesOptions, "format" | "quality" | "scale">> {
+  return { format: o.format ?? "jpeg", quality: o.jpegQuality ?? 0.85, scale: (o.dpi ?? 150) / 72 };
+}
 
 export function planPipeline(steps: PipelineStep[]): Plan {
   if (steps.length === 0) return { ok: false, code: "E_NO_SELECTION", conflict: [], reason: "Add at least one operation." };

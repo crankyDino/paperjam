@@ -77,10 +77,12 @@ export function plan(): Plan {
 }
 
 export interface JobResult {
-  /** "pdf": the outputs are PDFs. "images": each output is exported as image files. */
+  /** "pdf": the outputs are PDFs. "images": each output is exported as image
+   *  files (Image mode without merge, or PDF mode with Rasterise). */
   kind: "pdf" | "images";
-  /** Format and quality the image files are exported with, fixed when the job ran. */
-  images?: Required<Pick<ExportImagesOptions, "format" | "quality">>;
+  /** Format and quality (and, for PDF-mode Rasterise, scale) the image files
+   *  are exported with, fixed when the job ran. */
+  images?: Required<Pick<ExportImagesOptions, "format" | "quality">> & Pick<ExportImagesOptions, "scale">;
   /** Input file name stem of each output, for naming exported images. */
   stems: string[];
   /** Name suffix of the ops that ran, e.g. "cropped-compressed". */
