@@ -21,5 +21,8 @@ export const button =
 export const primary =
   "rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200";
 
+/** Small text button in a section header: "Select all" / "Deselect all". */
+export const pickAllBtn = "rounded px-1 py-0.5 text-xs whitespace-nowrap text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white";
+
 /** Value badge next to a label, e.g. "150 dpi". */
 export const badge = "rounded-md border border-zinc-200 px-2 py-0.5 font-mono text-xs text-zinc-700 dark:border-zinc-800 dark:text-zinc-300";

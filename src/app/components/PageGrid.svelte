@@ -3,9 +3,9 @@
   // Click to jump to a page; reorder by drag or keyboard (Alt + arrow keys),
   // rotate (R), delete (Delete). Thumbnails render lazily as they scroll in.
   import { renderPage } from "../actions.svelte.ts";
-  import { docs, grid, modeDocs, ui, type GridPage } from "../state/docs.svelte.ts";
+  import { docs, grid, includeInDownload, modeDocs, setIncludeInDownload, ui, type GridPage } from "../state/docs.svelte.ts";
   import { app } from "../state/mode.svelte.ts";
-  import { label as sectionLabel, panelHeader } from "../ui.ts";
+  import { label as sectionLabel, panelHeader, pickAllBtn } from "../ui.ts";
 
   let announce = $state("");
   let dragFrom: number | null = null;
@@ -80,6 +80,13 @@
 
 <div class={panelHeader}>
   <h2 class={sectionLabel}>Pages</h2>
+  {#if app.mode === "image" && shown.length}
+    <!-- Same ticks as the Files list: one shared includeInDownload map. -->
+    <span class="-mx-1 flex">
+      <button type="button" class={pickAllBtn} title="Include every open image in the download" onclick={() => setIncludeInDownload(true)}>Select all</button>
+      <button type="button" class={pickAllBtn} title="Leave every image out of the download (they are still processed)" onclick={() => setIncludeInDownload(false)}>Deselect all</button>
+    </span>
+  {/if}
   <span class="ml-auto font-mono text-xs text-zinc-500">{shown.length}</span>
 </div>
 <p class="sr-only" aria-live="polite">{announce}</p>
@@ -89,7 +96,7 @@
     {#each shown as g, i (g.key)}
       <li
         class={[
-          "group flex flex-col gap-1.5 rounded-lg border p-2 focus-within:border-accent-500",
+          "group relative flex flex-col gap-1.5 rounded-lg border p-2 focus-within:border-accent-500",
           g.docId === ui.activeId ? "border-zinc-300 dark:border-zinc-700" : "border-transparent hover:border-zinc-200 dark:hover:border-zinc-800",
         ]}
         draggable="true"
@@ -101,6 +108,16 @@
           dragFrom = null;
         }}
       >
+        {#if app.mode === "image"}
+          <!-- An image is one page of one file, so this tick is the file's. -->
+          <input
+            type="checkbox"
+            class="absolute top-3 left-3 z-10 size-4 accent-zinc-900 dark:accent-white"
+            bind:checked={includeInDownload[g.docId]}
+            title="Include in the download. Unticked images are still processed, just not saved."
+            aria-label={`Include ${nameOf(g.docId)} in download`}
+          />
+        {/if}
         <div
           data-tile={g.key}
           tabindex="0"

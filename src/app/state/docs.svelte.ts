@@ -37,6 +37,17 @@ export const boxes: Record<DocId, Record<number, Rect[]>> = $state({});
 export const crops: Record<DocId, Record<number, Rect>> = $state({});
 export const cropCount = (docId: DocId): number => Object.keys(crops[docId] ?? {}).length;
 
+/** Image mode: whether each open image goes into the download (the ticks in
+ *  the Files list and the Pages panel, which both read and write this one
+ *  map). It only filters what is saved: every image is still processed.
+ *  Not the "selected" (active) file, `ui.activeId`. True when an image opens. */
+export const includeInDownload: Record<DocId, boolean> = $state({});
+
+/** "Select all" / "Deselect all": tick or untick every open image. */
+export function setIncludeInDownload(value: boolean): void {
+  for (const d of docs) if (d.mode === "image") includeInDownload[d.id] = value;
+}
+
 /** "Show matches" (E_REDACT_LEAK, SPEC §8.3): where redacted text still
  *  appears, to point at it and let the user add real boxes over it. Cleared
  *  once a box covers the spot, or a new job runs. */

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { openFiles, removeDoc, status } from "../actions.svelte.ts";
-  import { files, modeDocs, ui } from "../state/docs.svelte.ts";
+  import { files, includeInDownload, modeDocs, setIncludeInDownload, ui } from "../state/docs.svelte.ts";
   import { app } from "../state/mode.svelte.ts";
   import { settings } from "../state/pipeline.svelte.ts";
-  import { label } from "../ui.ts";
+  import { label, pickAllBtn } from "../ui.ts";
 
   const isImage = $derived(app.mode === "image");
   const shown = $derived(modeDocs());
@@ -48,7 +48,16 @@
 </script>
 
 <section aria-labelledby="files-h" class="flex flex-col gap-3 border-b border-zinc-200 p-5 dark:border-zinc-800">
-  <h3 id="files-h" class={label}>Files</h3>
+  <div class="flex items-center gap-2">
+    <h3 id="files-h" class={label}>Files</h3>
+    {#if isImage && shown.length}
+      <!-- Ticks choose which images go into the download; every image is still processed. -->
+      <span class="ml-auto flex gap-1">
+        <button type="button" class={pickAllBtn} title="Include every open image in the download" onclick={() => setIncludeInDownload(true)}>Select all</button>
+        <button type="button" class={pickAllBtn} title="Leave every image out of the download (they are still processed)" onclick={() => setIncludeInDownload(false)}>Deselect all</button>
+      </span>
+    {/if}
+  </div>
   <input id="fileInput" bind:this={input} type="file" accept={ACCEPT[app.mode]} multiple class="sr-only" onchange={onChange} disabled={status.engine !== "ready"} />
   <label
     for="fileInput"
@@ -80,6 +89,15 @@
             ui.activeId === d.id ? "border-zinc-300 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800/50" : "border-transparent hover:bg-zinc-50 dark:hover:bg-zinc-800/30",
           ]}
         >
+          {#if isImage}
+            <input
+              type="checkbox"
+              class="shrink-0 accent-zinc-900 dark:accent-white"
+              bind:checked={includeInDownload[d.id]}
+              title="Include in the download. Unticked images are still processed, just not saved."
+              aria-label={`Include ${d.name} in download`}
+            />
+          {/if}
           {#if editingId === d.id}
             <input
               id={`rename-${d.id}`}

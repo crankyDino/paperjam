@@ -139,4 +139,4 @@ mixed text/vector/images · scanned (image only) · ~200 pages · uncompressed s
 - **Pipeline rules (8.2):** rejected chains are duplicates, merge+split, redact+split and merge+redact (box page numbers belong to one file). decrypt+encrypt is allowed: it re-protects with a new password.
 - **New code `E_BAD_OPTIONS`** for invalid op options (bad ranges, missing owner password, passwords containing a comma).
 - **Seams:** the verifier's negative tests call `verifyRedaction` directly, since no working op can produce a bad output through S1.
-- **Not done:** OOM e2e trigger, mixed/scanned fixtures, PageGrid multi-select, OpSettings generated from types (hand-written; no `maxImageDpi`/`jpegQuality` fields), thumbnails as `ImageBitmap` (raw RGBA to canvas), list virtualisation (lazy rendering only).
+- **Not done:** OOM e2e trigger, mixed/scanned fixtures, PageGrid multi-select in PDF mode (Image mode has per-image "include in download" ticks, SPEC-IMAGES §14), OpSettings generated from types (hand-written; no `maxImageDpi`/`jpegQuality` fields), thumbnails as `ImageBitmap` (raw RGBA to canvas), list virtualisation (lazy rendering only).
