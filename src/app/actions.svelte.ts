@@ -8,7 +8,7 @@ import { zip } from "../zip.ts";
 import { kb } from "../units.ts";
 import { engine, onEngineCrash } from "./engine.ts";
 import {
-  activeDoc, addGridPages, boxCount, boxes, clearMatchHighlights, crops, docs, files, grid, matchHighlights, modeDocs, previews,
+  activeDoc, addGridPages, boxCount, boxes, clearMatchHighlights, crops, docs, files, grid, includeInDownload, matchHighlights, modeDocs, previews,
   removeGridPages, ui, type DocEntry,
 } from "./state/docs.svelte.ts";
 import { logger } from "./state/logs.svelte.ts";
@@ -175,6 +175,7 @@ async function openFile(file: File, mode: Mode = app.mode): Promise<void> {
 function addDoc(entry: DocEntry): void {
   docs.push(entry);
   addGridPages(entry);
+  if (entry.mode === "image") includeInDownload[entry.id] = true;
   if (entry.mode === app.mode && !activeDoc()) ui.activeId = entry.id;
   if (entry.hasLayers) {
     showInfo("This PDF has layers", 'Hidden layers can hold content you can\'t see here. Use "Flatten to images" to be safe.');
@@ -219,6 +220,7 @@ export function removeDoc(id: DocId, release = true): void {
   removeGridPages(id);
   delete boxes[id];
   delete crops[id];
+  delete includeInDownload[id];
   if (matchHighlights.docId === id) clearMatchHighlights();
   const p = previews[id];
   delete previews[id];
@@ -402,6 +404,8 @@ export async function runJob(secrets: Secrets = {}, decryptPassword = ""): Promi
       kind,
       images: rasterising ? rasteriseImageOptions($state.snapshot(settings.rasterise)) : kind === "images" ? { ...settings.imageExport } : undefined,
       stems,
+      // Image mode runs each image on its own, so output i is input i.
+      sources: mode === "image" && kind === "images" && r.outputs.length === inputs.length ? inputs : undefined,
       suffix,
       outputs: r.outputs,
       reports: r.reports.map(({ op, report: rep }) => ({ op, report: rep })),
@@ -468,13 +472,17 @@ const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" } as cons
 
 /** The job's image files, named after the files they came from (a split's
  *  parts after the one input, with their part number). Names that would
- *  repeat get a number, so a zip never holds two files of one name. */
-async function imageFiles(r: JobResult): Promise<{ name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[]> {
+ *  repeat get a number, so a zip never holds two files of one name.
+ *  `forDownload` leaves out Image mode images whose "include in download"
+ *  tick is off; "Keep working on the output" gets them all. */
+async function imageFiles(r: JobResult, forDownload = false): Promise<{ name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[]> {
   const files: { name: string; bytes: Uint8Array; ext: ExportedImage["ext"] }[] = [];
   const used = new Set<string>();
   const n = r.outputs.length;
   const parts = r.stems.length === 1 && n > 1;
   for (let i = 0; i < n; i++) {
+    const source = r.sources?.[i];
+    if (forDownload && source !== undefined && includeInDownload[source] === false) continue;
     const imgs = await engine.exportImages(r.outputs[i]!, { format: r.images!.format, quality: r.images!.quality, scale: r.images!.scale });
     const stem = parts ? `${r.stems[0]}-${r.suffix}-part-${partNo(i, n)}` : `${r.stems[i] ?? "image"}-${r.suffix}`;
     for (const img of imgs) {
@@ -497,7 +505,9 @@ export async function download(): Promise<void> {
     let name: string;
     let type: string;
     if (r.kind === "images") {
-      const made = await imageFiles(r);
+      const made = await imageFiles(r, true);
+      // Every image was unticked: say so rather than save an empty zip.
+      if (made.length === 0) return void showError(appError("E_NO_SELECTION"));
       if (made.length === 1) {
         ({ bytes, name } = made[0]!);
         type = MIME[made[0]!.ext];

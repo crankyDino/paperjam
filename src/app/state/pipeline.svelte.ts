@@ -85,6 +85,9 @@ export interface JobResult {
   images?: Required<Pick<ExportImagesOptions, "format" | "quality">> & Pick<ExportImagesOptions, "scale">;
   /** Input file name stem of each output, for naming exported images. */
   stems: string[];
+  /** Image mode image files only: the open image each output came from, so
+   *  the download can skip images whose `includeInDownload` tick is off. */
+  sources?: DocId[];
   /** Name suffix of the ops that ran, e.g. "cropped-compressed". */
   suffix: string;
   outputs: DocId[];
